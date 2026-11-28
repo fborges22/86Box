@@ -43,6 +43,7 @@ extern "C" {
 #include <86box/isarom.h>
 #include <86box/isartc.h>
 #include <86box/unittester.h>
+#include <86box/virtio.h>
 #include <86box/softpower.h>
 #include <86box/novell_cardkey.h>
 #ifdef USE_VFIO
@@ -230,6 +231,10 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
     ui->checkBoxUnitTester->setChecked(unittester_enabled > 0);
     ui->pushButtonConfigureUT->setEnabled(ui->checkBoxUnitTester->isChecked());
     ui->checkBoxKeyCard->setChecked(novell_keycard_enabled > 0);
+    ui->checkBoxVirtIORNG->setChecked(virtio_rng_enabled > 0);
+    ui->checkBoxVirtIOConsole->setChecked(virtio_console_enabled > 0);
+    ui->pushButtonConfigureVirtIOConsole->setEnabled(ui->checkBoxVirtIOConsole->isChecked());
+    virtio_console_cfg_changed = 0;
 
     unittester_cfg_changed     = 0;
     softpower_cfg_changed      = 0;
@@ -354,6 +359,16 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
     ui->pushButtonConfigureKeyCard->setEnabled(machineHasIsa && ui->checkBoxKeyCard->isChecked());
     ui->checkBoxSoftPower->setEnabled(machineHasIsa && !nativeSoftPower);
     ui->pushButtonConfigureSoftPower->setEnabled(machineHasIsa && !nativeSoftPower && softpower_card_enabled);
+
+    const bool machineHasPci = (machine_has_bus(machineId, MACHINE_BUS_PCI) > 0) ||
+                               (machine_has_bus(machineId, MACHINE_BUS_AGP) > 0);
+    ui->checkBoxVirtIORNG->setEnabled(machineHasPci);
+    ui->checkBoxVirtIOConsole->setEnabled(machineHasPci);
+    ui->pushButtonConfigureVirtIOConsole->setEnabled(machineHasPci && ui->checkBoxVirtIOConsole->isChecked());
+    if (!machineHasPci) {
+        ui->checkBoxVirtIORNG->setChecked(false);
+        ui->checkBoxVirtIOConsole->setChecked(false);
+    }
 
     if (!machineHasIsa) {
         ui->checkBoxISABugger->setChecked(false);
@@ -491,6 +506,9 @@ SettingsOtherPeripherals::changed()
     has_changed |= softpower_cfg_changed;
     has_changed |= (novell_keycard_enabled != (ui->checkBoxKeyCard->isChecked() ? 1 : 0));
     has_changed |= novell_keycard_cfg_changed;
+    has_changed |= (virtio_rng_enabled     != (ui->checkBoxVirtIORNG->isChecked() ? 1 : 0));
+    has_changed |= (virtio_console_enabled != (ui->checkBoxVirtIOConsole->isChecked() ? 1 : 0));
+    has_changed |= virtio_console_cfg_changed;
 
     /* Memory expansion boards (shared slots; active family by machine). */
     {
@@ -545,6 +563,8 @@ SettingsOtherPeripherals::save(int soft)
     unittester_enabled     = ui->checkBoxUnitTester->isChecked() ? 1 : 0;
     softpower_enabled      = softpower_card_enabled ? 1 : 0;
     novell_keycard_enabled = ui->checkBoxKeyCard->isChecked() ? 1 : 0;
+    virtio_rng_enabled     = ui->checkBoxVirtIORNG->isChecked() ? 1 : 0;
+    virtio_console_enabled = ui->checkBoxVirtIOConsole->isChecked() ? 1 : 0;
 
     /* Memory expansion boards (shared slots; write the active family and
        clear the inactive one, matching the single-UI layout). */
@@ -985,3 +1005,15 @@ SettingsOtherPeripherals::vfioUpdateControls()
     ui->fileFieldVFIOROM->setEnabled(enabled && ui->checkBoxVFIOCustomROM->isChecked());
 }
 #endif
+
+void
+SettingsOtherPeripherals::on_checkBoxVirtIOConsole_stateChanged(int arg1)
+{
+    ui->pushButtonConfigureVirtIOConsole->setEnabled(arg1 != 0);
+}
+
+void
+SettingsOtherPeripherals::on_pushButtonConfigureVirtIOConsole_clicked()
+{
+    virtio_console_cfg_changed |= DeviceConfig::ConfigureDevice(&virtio_console_device);
+}

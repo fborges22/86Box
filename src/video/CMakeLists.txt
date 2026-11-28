@@ -234,6 +234,7 @@ add_library(vid OBJECT
 
     # Generic
     vid_bochs_vbe.c
+    vid_virtio_gpu.c
     vid_cyrix_gxm.c
     vid_hd44780.c
 )
@@ -371,5 +372,19 @@ if(RDV2X_FOUNDATION)
         if(RDV2X_TRACE_LEGACY_VGA)
             target_compile_definitions(vid PRIVATE RDV86_TRACE_LEGACY_VGA)
         endif()
+    endif()
+endif()
+
+if(VIRGL)
+    find_package(PkgConfig)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(VIRGLRENDERER IMPORTED_TARGET virglrenderer)
+    endif()
+    if(VIRGLRENDERER_FOUND)
+        target_compile_definitions(vid PRIVATE USE_VIRGL)
+        target_link_libraries(vid PkgConfig::VIRGLRENDERER)
+        target_link_libraries(86Box PkgConfig::VIRGLRENDERER)
+    else()
+        message(STATUS "virglrenderer not found: VirtIO GPU 3D acceleration disabled")
     endif()
 endif()

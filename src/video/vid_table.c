@@ -40,6 +40,7 @@
 #include <86box/vid_xga_device.h>
 #include <86box/vid_ps55da2.h>
 #include <86box/vid_pc98_wab.h>
+#include <86box/virtio.h>
 
 #ifdef RDV2X_RESEARCH_CARD
 extern const device_t verite_v1000_device;
@@ -209,6 +210,7 @@ video_cards[] = {
     { .device = &mach64gtc_device,                              .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mach64ragexl_pci_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &bochs_svga_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
+    { .device = &virtio_vga_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &chips_69000_device,                            .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5430_pci_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &gd5434_pci_device,                             .flags = VIDEO_FLAG_TYPE_NONE      },

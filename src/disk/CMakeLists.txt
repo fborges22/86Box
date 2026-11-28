@@ -49,6 +49,7 @@ add_library(hdd OBJECT
     pc98_hdi_import.c
     hdc_pc98_sasi.c
     hdc_ide_pc9821ap.c
+    hdc_virtio_blk.c
 )
 
 add_library(rdisk OBJECT rdisk.c)
