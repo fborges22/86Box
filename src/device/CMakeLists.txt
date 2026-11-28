@@ -44,6 +44,7 @@ add_library(dev OBJECT
     isarom.c
     isartc.c
     virtio_pci.c
+    virtio_roms.c
     virtio_input.c
     virtio_misc.c
     isapnp.c
@@ -152,3 +153,14 @@ if(PCL)
 endif()
 
 target_sources(dev PRIVATE mouse_wacom_tablet.c)
+
+# Regenerate virtio_roms.c from the ROM source: `make virtio_roms` (needs NASM).
+find_program(NASM_EXECUTABLE nasm)
+find_package(Python3 COMPONENTS Interpreter)
+if(NASM_EXECUTABLE AND Python3_Interpreter_FOUND)
+    add_custom_target(virtio_roms
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/virtio_rom/mkrom.py
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Building the VirtIO boot ROMs"
+        VERBATIM)
+endif()

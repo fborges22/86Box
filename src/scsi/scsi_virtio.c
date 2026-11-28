@@ -354,6 +354,7 @@ virtio_scsi_init(const device_t *info)
     virtio_add_queue(&dev->vdev, VIRTIO_SCSI_REQQ, VIRTIO_SCSI_QSIZE);
 
     virtio_scsi_update_config(dev);
+    virtio_pci_set_rom(&dev->vdev, virtio_scsi_rom, virtio_scsi_rom_size, device_get_config_int("bios"));
     virtio_pci_init(&dev->vdev, PCI_ADD_NORMAL, 1);
 
     scsi_bus_set_speed(dev->bus, 320000000.0);
@@ -379,6 +380,23 @@ virtio_scsi_reset(void *priv)
     virtio_pci_reset(&dev->vdev);
 }
 
+// clang-format off
+static const device_config_t virtio_scsi_config[] = {
+    {
+        .name           = "bios",
+        .description    = "Boot ROM (INT 13h)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
+// clang-format on
+
 const device_t virtio_scsi_device = {
     .name          = "VirtIO SCSI",
     .internal_name = "virtio_scsi",
@@ -390,5 +408,5 @@ const device_t virtio_scsi_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = virtio_scsi_config
 };

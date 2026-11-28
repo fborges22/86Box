@@ -36,6 +36,7 @@ Common to every device (`src/device/virtio_pci.c`).
 |---|---|---|---|
 | 0 | I/O | 32 to 256 bytes, a power of two | Legacy register block (transitional devices only) |
 | 4 | 32-bit memory, not prefetchable | 16 KB | Modern registers |
+| ROM (30h) | Expansion ROM | 4 KB | Boot ROM (block and SCSI, when enabled) |
 
 - One interrupt, INTA#. There is **no MSI or MSI-X**: `config_msix_vector`
   and `queue_msix_vector` always read FFFFh (`VIRTIO_MSI_NO_VECTOR`), so the
@@ -163,7 +164,8 @@ control queue, one queue pair.
 
 `src/disk/hdc_virtio_blk.c`. One request queue of 256 entries. The disk is a
 **raw image file** chosen in the device configuration (512-byte sectors);
-use VirtIO SCSI for the disks configured in the hard disk settings.
+use VirtIO SCSI for the disks configured in the hard disk settings. It has
+a [boot ROM](#boot-rom).
 
 | Bit | Feature |
 |---|---|
@@ -220,7 +222,7 @@ is filled with random bytes (up to 4 KB per request).
 
 `src/scsi/scsi_virtio.c`. The adapter takes one 86Box SCSI bus: the hard
 disks, CD-ROM drives, removable disks and tapes configured on it are targets
-0 to 15 on channel 0. Queue 0 is the control queue, queue 1 the event queue,
+0 to 15 on channel 0. It has a [boot ROM](#boot-rom) for its hard disks. Queue 0 is the control queue, queue 1 the event queue,
 queue 2 the single request queue, 128 entries each.
 
 Features: `VIRTIO_F_ANY_LAYOUT` only (no hotplug, change or T10 PI).
@@ -351,6 +353,43 @@ transmits, queue 3 receives.
   audio input (resampled), or with silence, and completed when full.
 - `PCM_RELEASE` completes all pending requests. A device reset drops them
   without completing them, as the queues are gone.
+
+## Boot ROM
+
+The block and SCSI devices have a PCI expansion ROM (device option "Boot ROM
+(INT 13h)", on by default) that gives the BIOS INT 13h hard disks on them, so
+an operating system can boot from them and use them through the BIOS before
+(or without) a driver of its own. Source: `src/device/virtio_rom/` (NASM);
+`mkrom.py` (or `make virtio_roms`) rebuilds `src/device/virtio_roms.c`, which
+is kept in the tree so that building 86Box doesn't need NASM.
+
+- **Standard option ROM**: PCI data structure, and a PnP expansion header
+  whose Boot Connection Vector installs the drives (BIOS Boot
+  Specification 1.01), so a BBS BIOS lists them in its hard disk boot order.
+  A BIOS that passes no `$PnP` structure to the initialisation entry gets
+  the drives installed right there.
+- **Drives**: one for the block device; one per SCSI hard disk with 512-byte
+  sectors (LUN 0, at most four) for the SCSI adapter. Each takes the next
+  number from the BIOS data area's hard disk count (40:75h). The ROMs print
+  their drives during POST.
+- **INT 13h**: 00h-05h, 08h-0Dh, 10h, 11h, 14h, 15h; the EDD 3.0 fixed disk
+  subset 41h-44h, 47h and 48h (the 64-bit flat buffer address is refused;
+  LBAs up to 2^32 - 1). CHS uses the usual LBA-assisted translation: 63
+  sectors, 16, 32, 64, 128 or 255 heads, at most 1024 cylinders.
+- **How it reaches the device**: as a VirtIO 1.x driver through the
+  `VIRTIO_PCI_CAP_PCI_CFG` window, with the PCI BIOS (INT 1Ah) configuration
+  calls, entirely in real mode. One virtqueue of 8 entries, polled, with
+  `VRING_AVAIL_F_NO_INTERRUPT` so the device raises no interrupt nobody
+  would acknowledge before the OS driver loads. It is also a small worked
+  example of a real-mode VirtIO driver.
+- **Memory**: 1 KB (block) or 2 KB (SCSI) from the top of base memory
+  (40:13h), holding the INT 13h entry, the variables, the virtqueue and a
+  one-sector bounce buffer. Every transfer goes through the bounce buffer,
+  so the caller's buffer may be anywhere: under EMM386 or QEMM, in UMBs or
+  an EMS page frame, across a 64 KB boundary.
+- **Coexistence with OS drivers**: an OS driver resets the device; if INT
+  13h is called after that, the ROM sets the device up again.
+- **Needs**: a 386 or later and a PCI BIOS (any machine with PCI does).
 
 ## Notes for driver writers
 
