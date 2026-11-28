@@ -205,6 +205,14 @@ struct virtio_dev_t {
     /* Which BAR holds the modern region (4 normally). */
     uint8_t             mmio_bar;
     uint8_t             io_enabled;
+
+    /* Expansion ROM (BAR at 30h): the image and its length, set before
+       virtio_pci_init(); NULL for none. */
+    const uint8_t      *rom;
+    uint32_t            rom_len;
+    uint32_t            rom_size;    /* the BAR's size: a power of two */
+    uint32_t            rom_base;
+    struct _mem_mapping_ *rom_mapping;
 };
 
 #ifdef __cplusplus
@@ -306,6 +314,15 @@ extern virtio_dev_t *virtio_gpu_vdev(virtio_gpu_t *gpu);
 /* Is a resource on the scanout, and of what size? */
 extern int           virtio_gpu_scanout_active(virtio_gpu_t *gpu, int *w, int *h);
 extern void          virtio_gpu_hwcursor_draw(struct svga_t *svga, int displine);
+
+/* Give the device the boot ROM (an expansion ROM BAR) if `enable`. */
+extern void     virtio_pci_set_rom(virtio_dev_t *vdev, const uint8_t *rom, uint32_t len, int enable);
+
+/* The boot ROMs (virtio_roms.c, built from src/device/virtio_rom/). */
+extern const uint8_t  virtio_blk_rom[];
+extern const uint32_t virtio_blk_rom_size;
+extern const uint8_t  virtio_scsi_rom[];
+extern const uint32_t virtio_scsi_rom_size;
 
 #ifdef EMU_DEVICE_H
 extern const device_t virtio_net_device;

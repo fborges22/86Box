@@ -293,6 +293,7 @@ virtio_blk_init(const device_t *info)
 
     virtio_add_queue(&dev->vdev, 0, VIRTIO_BLK_QUEUE_SIZE);
     virtio_blk_update_config(dev);
+    virtio_pci_set_rom(&dev->vdev, virtio_blk_rom, virtio_blk_rom_size, device_get_config_int("bios"));
     virtio_pci_init(&dev->vdev, PCI_ADD_NORMAL, 1);
 
     return dev;
@@ -327,6 +328,17 @@ static const device_config_t virtio_blk_config[] = {
         .default_string = "",
         .default_int    = 0,
         .file_filter    = "Raw disk images (*.img *.ima *.raw *.bin *.iso)|*.img;*.ima;*.raw;*.bin;*.iso",
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "bios",
+        .description    = "Boot ROM (INT 13h)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
         .spinner        = { 0 },
         .selection      = { { 0 } },
         .bios           = { { 0 } }

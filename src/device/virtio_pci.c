@@ -999,6 +999,51 @@ virtio_pci_update_mappings(virtio_dev_t *vdev, uint8_t command)
         mem_mapping_set_addr(vdev->mmio, vdev->mmio_base, VIRTIO_PCI_MMIO_SIZE);
     else
         mem_mapping_disable(vdev->mmio);
+
+    /* The expansion ROM decodes when both its enable bit and memory space
+       are on (PCI 2.2, 6.2.5.2). */
+    if (vdev->rom_mapping != NULL) {
+        vdev->rom_base = (vdev->conf[0x31] << 8 | (vdev->conf[0x32] << 16) |
+                          ((uint32_t) vdev->conf[0x33] << 24)) & ~(vdev->rom_size - 1);
+        if ((command & PCI_COMMAND_MEM) && (vdev->conf[0x30] & 0x01) && vdev->rom_base)
+            mem_mapping_set_addr(vdev->rom_mapping, vdev->rom_base, vdev->rom_size);
+        else
+            mem_mapping_disable(vdev->rom_mapping);
+    }
+}
+
+static uint8_t
+rom_readb(uint32_t addr, void *priv)
+{
+    const virtio_dev_t *vdev = (virtio_dev_t *) priv;
+    uint32_t            off  = (addr - vdev->rom_base) & (vdev->rom_size - 1);
+
+    return (off < vdev->rom_len) ? vdev->rom[off] : 0xff;
+}
+
+void
+virtio_pci_set_rom(virtio_dev_t *vdev, const uint8_t *rom, uint32_t len, int enable)
+{
+    if (!enable || (rom == NULL) || (len == 0))
+        return;
+
+    vdev->rom      = rom;
+    vdev->rom_len  = len;
+    vdev->rom_size = 0x800;
+    while (vdev->rom_size < len)
+        vdev->rom_size <<= 1;
+}
+
+static uint16_t
+rom_readw(uint32_t addr, void *priv)
+{
+    return rom_readb(addr, priv) | (rom_readb(addr + 1, priv) << 8);
+}
+
+static uint32_t
+rom_readl(uint32_t addr, void *priv)
+{
+    return rom_readw(addr, priv) | ((uint32_t) rom_readw(addr + 2, priv) << 16);
 }
 
 /* Access the BAR through the VIRTIO_PCI_CAP_PCI_CFG window. */
@@ -1091,6 +1136,21 @@ virtio_pci_conf_write(virtio_dev_t *vdev, int addr, uint8_t val)
         case 0x0d:
         case 0x3c:
             vdev->conf[addr] = val;
+            break;
+        case 0x30:
+        case 0x31:
+        case 0x32:
+        case 0x33:
+            if (vdev->rom_mapping == NULL)
+                break; /* no ROM: the BAR reads as 0 */
+            if (addr == 0x30)
+                val &= 0x01; /* enable bit; bits 1-10 are reserved */
+            else if (addr == 0x31)
+                val &= ~((vdev->rom_size - 1) >> 8) & 0xff;
+            else if (addr == 0x32)
+                val &= ~((vdev->rom_size - 1) >> 16) & 0xff;
+            vdev->conf[addr] = val;
+            virtio_pci_update_mappings(vdev, vdev->conf[0x04]);
             break;
         case 0x10:
         case 0x11:
@@ -1204,6 +1264,7 @@ virtio_pci_reset(virtio_dev_t *vdev)
     vdev->conf[0x0d] = 0x00;
     vdev->conf[0x3c] = 0x00;
     memset(&vdev->conf[0x10], 0x00, 24);
+    memset(&vdev->conf[0x30], 0x00, 4);
     if (vdev->legacy)
         vdev->conf[0x10] = 0x01;
 
@@ -1275,6 +1336,15 @@ virtio_pci_init(virtio_dev_t *vdev, uint8_t add_type, int own_pci)
                     NULL, MEM_MAPPING_EXTERNAL, vdev);
     mem_mapping_disable(vdev->mmio);
 
+    if ((vdev->rom != NULL) && vdev->rom_size) {
+        vdev->rom_mapping = calloc(1, sizeof(mem_mapping_t));
+        mem_mapping_add(vdev->rom_mapping, 0, 0,
+                        rom_readb, rom_readw, rom_readl,
+                        NULL, NULL, NULL,
+                        NULL, MEM_MAPPING_EXTERNAL, vdev);
+        mem_mapping_disable(vdev->rom_mapping);
+    }
+
     virtio_pci_reset(vdev);
 
     if (own_pci)
@@ -1288,4 +1358,9 @@ virtio_pci_close(virtio_dev_t *vdev)
     mem_mapping_disable(vdev->mmio);
     free(vdev->mmio);
     vdev->mmio = NULL;
+    if (vdev->rom_mapping != NULL) {
+        mem_mapping_disable(vdev->rom_mapping);
+        free(vdev->rom_mapping);
+        vdev->rom_mapping = NULL;
+    }
 }
