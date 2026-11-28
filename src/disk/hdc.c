@@ -28,6 +28,7 @@
 #include <86box/hdc_ide.h>
 #include <86box/hdd.h>
 #include <86box/lpt.h>
+#include <86box/virtio.h>
 
 int hdc_current[HDC_MAX] = { 0, 0 };
 
@@ -111,6 +112,7 @@ static const struct {
     { &ide_pci_2ch_device                   },
     { &pdc20269_device                      },
     { &ide_w83769f_pci_device               }, /* PCI variant? TODO: to add implement W83759 IDE controller */
+    { &virtio_blk_device                    },
     { NULL                                  }
     // clang-format on
 };

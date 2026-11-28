@@ -100,6 +100,7 @@
 #include <86box/version.h>
 #include <86box/plat_floppy_ioctl.h>
 #include <86box/vfio.h>
+#include <86box/virtio.h>
 
 #ifndef USE_SDL_UI
 /* Deliberate to not make the 86box.h header kitchen-sink. */
@@ -2956,6 +2957,8 @@ load_other_peripherals(void)
     postcard_enabled       = !!ini_section_get_int(cat, "postcard_enabled", 0);
     unittester_enabled     = !!ini_section_get_int(cat, "unittester_enabled", 0);
     novell_keycard_enabled = !!ini_section_get_int(cat, "novell_keycard_enabled", 0);
+    virtio_rng_enabled     = !!ini_section_get_int(cat, "virtio_rng_enabled", 0);
+    virtio_console_enabled = !!ini_section_get_int(cat, "virtio_console_enabled", 0);
     softpower_enabled      = !!ini_section_get_int(cat, "softpower_enabled", 0);
 
     if (!bugger_enabled)
@@ -3309,6 +3312,8 @@ config_load(void)
         cdrom[0].sound_on = 1;
         mem_size          = 64;
         isartc_type       = 0;
+        virtio_rng_enabled     = 0;
+        virtio_console_enabled = 0;
         for (i = 0; i < ISAROM_MAX; i++)
             isarom_type[i] = 0;
         for (i = 0; i < ISAMEM_MAX; i++)
@@ -4694,6 +4699,16 @@ save_other_peripherals(void)
         ini_section_delete_var(cat, "novell_keycard_enabled");
     else
         ini_section_set_int(cat, "novell_keycard_enabled", novell_keycard_enabled);
+
+    if (virtio_rng_enabled == 0)
+        ini_section_delete_var(cat, "virtio_rng_enabled");
+    else
+        ini_section_set_int(cat, "virtio_rng_enabled", virtio_rng_enabled);
+
+    if (virtio_console_enabled == 0)
+        ini_section_delete_var(cat, "virtio_console_enabled");
+    else
+        ini_section_set_int(cat, "virtio_console_enabled", virtio_console_enabled);
 
     if (softpower_enabled == 0)
         ini_section_delete_var(cat, "softpower_enabled");

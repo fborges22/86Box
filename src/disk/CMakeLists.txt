@@ -44,6 +44,7 @@ add_library(hdd OBJECT
     hdc_ide_um8673f.c
     hdc_ide_w83769f.c
     hdd_audio.c
+    hdc_virtio_blk.c
 )
 
 add_library(rdisk OBJECT rdisk.c)

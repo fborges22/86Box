@@ -42,6 +42,7 @@
 #include <86box/plat_unused.h>
 #include <86box/i2c.h>
 #include <86box/vid_ddc.h>
+#include <86box/virtio.h>
 
 #define VBE_DISPI_BANK_SIZE_KB           64
 #define VBE_DISPI_BANK_GRANULARITY_KB    32
@@ -128,6 +129,10 @@ typedef struct bochs_vbe_t {
 
     void *        i2c;
     void *        ddc;
+
+    /* VirtIO VGA: the virtio-gpu function sharing this PCI function. */
+    virtio_gpu_t *gpu;
+    virtio_dev_t *vdev;
 } bochs_vbe_t;
 
 static bochs_vbe_t *reset_state = NULL;
@@ -284,12 +289,48 @@ gen_mode_info(int hdisplay, int vdisplay, float vrefresh, vbe_mode_info_t* mode_
     /* ignore - we don't do interlace here */
 }
 
+/* The virtio-gpu driver has a resource on the scanout: a 32 bpp linear
+   mode of the scanout size, at the start of video memory. */
+static void
+bochs_vbe_virtio_timings(svga_t *svga, int w, int h)
+{
+    vbe_mode_info_t mode = { 0 };
+
+    gen_mode_info(w, h, 60.f, &mode);
+    svga->char_width     = 1;
+    svga->dots_per_clock = 1;
+    svga->clock          = (cpuclock * (double) (1ULL << 32)) / (mode.dot_clock * 1000.);
+    svga->dispend        = mode.vdisplay;
+    svga->hdisp          = mode.hdisplay;
+    svga->vsyncstart     = mode.vsync_start;
+    svga->vtotal         = mode.vtotal;
+    svga->htotal         = mode.htotal;
+    svga->hblankstart    = mode.hdisplay;
+    svga->hblankend      = mode.htotal - 1;
+    svga->vblankstart    = svga->dispend;
+    svga->rowcount       = 0;
+    svga->hoverride      = 1;
+    svga->panning_blank  = 1;
+    svga->fb_only        = 1;
+    svga->adv_flags |= FLAG_NO_SHIFT3;
+    svga->bpp           = 32;
+    svga->rowoffset     = w * 4;
+    svga->memaddr_latch = 0;
+    svga->split         = 0xffffff;
+    svga->fullchange    = 3;
+    svga->render        = svga_render_32bpp_highres;
+}
+
 void
 bochs_vbe_recalctimings(svga_t* svga)
 {
     bochs_vbe_t *dev  = (bochs_vbe_t *) svga->priv;
+    int          gpu_w;
+    int          gpu_h;
 
-    if (dev->vbe_regs[VBE_DISPI_INDEX_ENABLE] & VBE_DISPI_ENABLED) {
+    if (dev->gpu && virtio_gpu_scanout_active(dev->gpu, &gpu_w, &gpu_h))
+        bochs_vbe_virtio_timings(svga, gpu_w, gpu_h);
+    else if (dev->vbe_regs[VBE_DISPI_INDEX_ENABLE] & VBE_DISPI_ENABLED) {
         vbe_mode_info_t mode = { 0 };
         svga->bpp = dev->vbe_regs[VBE_DISPI_INDEX_BPP];
         dev->vbe_regs[VBE_DISPI_INDEX_XRES] &= ~7;
@@ -642,6 +683,18 @@ bochs_vbe_pci_read(const int func, const int addr, UNUSED(const int len), void *
     const bochs_vbe_t *dev = (bochs_vbe_t *) priv;
     uint8_t            ret = 0x00;
 
+    /* VirtIO VGA: identity, BAR4 and the capabilities come from the
+       virtio-gpu function. */
+    if (dev->vdev && (func == 0x00)) {
+        if ((addr <= 0x03) || ((addr >= 0x06) && (addr <= 0x0b)) || ((addr >= 0x20) && (addr < 0x24)) ||
+            ((addr >= 0x2c) && (addr < 0x30)) || (addr == 0x34) || (addr >= 0x40))
+            return virtio_pci_conf_read(dev->vdev, addr);
+        if (addr == 0x04)
+            return dev->pci_conf_status;
+        if (addr == 0x05)
+            return dev->vdev->conf[0x05];
+    }
+
     if (func == 0x00)  switch (addr) {
         default:
             break;
@@ -797,6 +850,11 @@ bochs_vbe_pci_write(const int func, const int addr, UNUSED(const int len), const
             }
             break;
     }
+
+    if (dev->vdev && (func == 0x00)) {
+        if ((addr == 0x04) || (addr == 0x05) || ((addr >= 0x20) && (addr < 0x24)) || (addr >= 0x40))
+            virtio_pci_conf_write(dev->vdev, addr, val);
+    }
 }
 
 static void
@@ -806,10 +864,13 @@ bochs_vbe_reset(void *priv)
 
     if (reset_state != NULL) {
         bochs_vbe_disable_handlers(dev);
-        reset_state->slot = dev->slot;
+        reset_state->slot = dev->vdev ? dev->vdev->pci_slot : dev->slot;
 
         *dev = *reset_state;
     }
+
+    if (dev->gpu)
+        virtio_gpu_reset(dev->gpu);
 }
 
 static void *
@@ -818,7 +879,10 @@ bochs_vbe_init(const device_t *info)
     bochs_vbe_t *dev = calloc(1, sizeof(bochs_vbe_t));
     reset_state = calloc(1, sizeof(bochs_vbe_t));
 
-    dev->id5_val = device_get_config_int("revision");
+    if (info->local == 1)
+        dev->id5_val = VBE_DISPI_ID5; /* VirtIO VGA */
+    else
+        dev->id5_val = device_get_config_int("revision");
     dev->vram_size = device_get_config_int("memory") * (1 << 20);
 
     rom_init(&dev->bios_rom, "roms/video/bochs/VGABIOS-lgpl-latest.bin",
@@ -838,6 +902,14 @@ bochs_vbe_init(const device_t *info)
 
         dev->bios_rom.rom[0x010f] = 0xbe;
         dev->bios_rom.rom[0x7fff] -= (0xbe - 0x11);
+    } else if (info->local == 1) {
+        /* The BIOS finds the linear frame buffer by this PCI ID. */
+        static const uint8_t virtio_id[4] = { 0xf4, 0x1a, 0x50, 0x10 }; /* 1AF4:1050 */
+
+        for (int i = 0; i < 4; i++) {
+            dev->bios_rom.rom[0x7fff] -= (virtio_id[i] - dev->bios_rom.rom[0x010c + i]);
+            dev->bios_rom.rom[0x010c + i] = virtio_id[i];
+        }
     }
 
     video_inform(VIDEO_FLAG_TYPE_SPECIAL, &timing_bochs);
@@ -880,7 +952,18 @@ bochs_vbe_init(const device_t *info)
     dev->ddc = ddc_init(i2c_gpio_get_bus(dev->i2c));
     dev->svga.packed_chain4 = 1;
 
-    pci_add_card(PCI_ADD_NORMAL, bochs_vbe_pci_read, bochs_vbe_pci_write, dev, &dev->slot);
+    if (info->local == 1) {
+        dev->gpu  = virtio_gpu_init(&dev->svga, info->name,
+                                    device_get_config_int("width"), device_get_config_int("height"),
+                                    device_get_config_int("virgl"));
+        dev->vdev = virtio_gpu_vdev(dev->gpu);
+    }
+
+    /* The slot is only known once the cards are registered, when it is
+       written through this pointer: with a virtio-gpu function, into the
+       field its interrupts use. */
+    pci_add_card(PCI_ADD_NORMAL, bochs_vbe_pci_read, bochs_vbe_pci_write, dev,
+                 dev->vdev ? &dev->vdev->pci_slot : &dev->slot);
 
     *reset_state = *dev;
 
@@ -900,6 +983,9 @@ bochs_vbe_close(void *priv)
 
     ddc_close(dev->ddc);
     i2c_gpio_close(dev->i2c);
+
+    if (dev->gpu)
+        virtio_gpu_close(dev->gpu);
 
     svga_close(&dev->svga);
 
@@ -974,4 +1060,75 @@ const device_t bochs_svga_device = {
     .speed_changed = bochs_vbe_speed_changed,
     .force_redraw  = bochs_vbe_force_redraw,
     .config        = bochs_vbe_config
+};
+
+static const device_config_t virtio_vga_config[] = {
+    // clang-format off
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 16,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "4 MB", .value =  4 },
+            { .description =  "8 MB", .value =  8 },
+            { .description = "16 MB", .value = 16 },
+            { .description = ""                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "width",
+        .description    = "Preferred width",
+        .type           = CONFIG_SPINNER,
+        .default_string = NULL,
+        .default_int    = 1024,
+        .file_filter    = NULL,
+        .spinner        = { .min = 640, .max = 2048, .step = 8 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "height",
+        .description    = "Preferred height",
+        .type           = CONFIG_SPINNER,
+        .default_string = NULL,
+        .default_int    = 768,
+        .file_filter    = NULL,
+        .spinner        = { .min = 480, .max = 2048, .step = 8 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "virgl",
+        .description    = "3D acceleration (virglrenderer)",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+/* Bochs VGA / VBE plus a virtio-gpu function (PCI 1AF4:1050), as the
+   customary "virtio-vga". */
+const device_t virtio_vga_device = {
+    .name          = "VirtIO VGA",
+    .internal_name = "virtio_vga",
+    .flags         = DEVICE_PCI,
+    .local         = 1,
+    .init          = bochs_vbe_init,
+    .close         = bochs_vbe_close,
+    .reset         = bochs_vbe_reset,
+    .available     = bochs_vbe_available,
+    .speed_changed = bochs_vbe_speed_changed,
+    .force_redraw  = bochs_vbe_force_redraw,
+    .config        = virtio_vga_config
 };

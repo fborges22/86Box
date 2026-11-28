@@ -36,4 +36,5 @@ add_library(scsi OBJECT
     scsi_ql1xxx.c
     scsi_spock.c
     scsi_t128.c
+    scsi_virtio.c
 )

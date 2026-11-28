@@ -39,6 +39,7 @@
 #include <86box/mem.h>
 #include <86box/usb.h>
 #include <86box/automation.h>
+#include <86box/virtio.h>
 
 typedef struct {
     const device_t *device;
@@ -274,6 +275,7 @@ static const SOUND_CARD sound_cards[] = {
     { &sb_awe64d_device             },
     { &es1373_device                },
     { &ct5880_device                },
+    { &virtio_snd_device            },
     /* AC97 */
     { &ad1881_device                },
     { &cs4297a_device               },

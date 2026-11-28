@@ -33,6 +33,7 @@
 #include <86box/video.h>
 #include <86box/plat.h>
 #include <86box/plat_unused.h>
+#include <86box/virtio.h>
 
 #if defined(__APPLE__)
 #define WHEEL_DELTA 1
@@ -123,6 +124,7 @@ static mouse_t mouse_devices[] = {
     { &mouse_ltserial_device           },
     { &mouse_ps2_device                },
     { &mouse_usb_device                },
+    { &virtio_input_mouse_device       },
 #ifdef USE_STANDALONE_QUICKPORT
     { &mouse_upc_standalone_device     },
 #endif
@@ -140,6 +142,7 @@ static mouse_t tablet_devices[] = {
     { &mouse_cga_lightpen_device        },
     { &mouse_pxl_380_device             },
     { &tablet_usb_device                },
+    { &virtio_input_tablet_device       },
     { &mouse_elo_device                 },
     { NULL                              }
 };

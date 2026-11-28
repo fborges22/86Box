@@ -44,6 +44,7 @@ list(APPEND net_sources
     net_i8255x.c
     net_l80225.c
     net_modem.c
+    net_virtio.c
     utils/getline.c
 )
 

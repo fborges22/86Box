@@ -66,6 +66,7 @@
 #include <86box/bugger.h>
 #include <86box/postcard.h>
 #include <86box/unittester.h>
+#include <86box/virtio.h>
 #include <86box/softpower.h>
 #include <86box/ibm5140_power.h>
 #include <86box/novell_cardkey.h>
@@ -188,6 +189,8 @@ int      bugger_enabled                         = 0;              /* (C) enable 
 int      novell_keycard_enabled                 = 0;              /* (C) enable Novell NetWare 2.x key card emulation. */
 int      postcard_enabled                       = 0;              /* (C) enable POST card */
 int      unittester_enabled                     = 0;              /* (C) enable unit tester device */
+int      virtio_rng_enabled                     = 0;              /* (C) enable VirtIO RNG */
+int      virtio_console_enabled                 = 0;              /* (C) enable VirtIO console */
 int      softpower_enabled                      = 0;              /* (C) enable PC Convertible-style soft power card */
 int      gameport_type[GAMEPORT_MAX]            = { 0, 0 };       /* (C) enable gameports */
 int      mcamem_type[MCAMEM_MAX]                = { 0, 0, 0, 0 }; /* (C) enable MCA mem cards */
@@ -2125,6 +2128,13 @@ pc_reset_hard_init(void)
 
     if (novell_keycard_enabled)
         device_add(&novell_keycard_device);
+
+    if (IS_ARCH(machine, MACHINE_BUS_PCI) || IS_ARCH(machine, MACHINE_BUS_AGP)) {
+        if (virtio_rng_enabled)
+            device_add(&virtio_rng_device);
+        if (virtio_console_enabled)
+            device_add(&virtio_console_device);
+    }
 
     if (IS_ARCH(machine, MACHINE_BUS_PCI) ||
         IS_ARCH(machine, MACHINE_BUS_AGP) ||

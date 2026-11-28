@@ -197,6 +197,48 @@
             </item>
            </layout>
           </item>
+          <item row="5">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtIORNG">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtIORNG">
+              <property name="text">
+               <string>VirtIO RNG</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="6">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtIOConsole">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtIOConsole">
+              <property name="text">
+               <string>VirtIO Console</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacerVirtIOConsole">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="pushButtonConfigureVirtIOConsole">
+              <property name="text">
+               <string>Configure</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
 
          </layout>
         </widget>

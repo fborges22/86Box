@@ -43,6 +43,9 @@ add_library(dev OBJECT
     isamem.c
     isarom.c
     isartc.c
+    virtio_pci.c
+    virtio_input.c
+    virtio_misc.c
     isapnp.c
     kbc_3270pc.c
     kbc_at.c
