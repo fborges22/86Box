@@ -252,6 +252,7 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
     ui->checkBoxVirtIOVsock->setVisible(false);
     ui->pushButtonConfigureVirtIOVsock->setVisible(false);
 #endif
+    ui->checkBoxVirtIOMSIX->setChecked(virtio_msix_enabled > 0);
     virtio_extra_cfg_changed = 0;
 
     unittester_cfg_changed     = 0;
@@ -390,6 +391,7 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
     ui->checkBoxVirtIOFS->setEnabled(machineHasPci);
     ui->pushButtonConfigureVirtIOFS->setEnabled(machineHasPci && ui->checkBoxVirtIOFS->isChecked());
     ui->checkBoxVirtIOVsock->setEnabled(machineHasPci);
+    ui->checkBoxVirtIOMSIX->setEnabled(machineHasPci);
     ui->pushButtonConfigureVirtIOVsock->setEnabled(machineHasPci && ui->checkBoxVirtIOVsock->isChecked());
     if (!machineHasPci) {
         ui->checkBoxVirtIORNG->setChecked(false);
@@ -544,6 +546,7 @@ SettingsOtherPeripherals::changed()
     has_changed |= (virtio_fs_enabled != (ui->checkBoxVirtIOFS->isChecked() ? 1 : 0));
     has_changed |= (virtio_vsock_enabled != (ui->checkBoxVirtIOVsock->isChecked() ? 1 : 0));
     has_changed |= virtio_extra_cfg_changed;
+    has_changed |= (virtio_msix_enabled != (ui->checkBoxVirtIOMSIX->isChecked() ? 1 : 0));
 
     /* Memory expansion boards (shared slots; active family by machine). */
     {
@@ -604,6 +607,7 @@ SettingsOtherPeripherals::save(int soft)
     virtio_9p_enabled = ui->checkBoxVirtIO9P->isChecked() ? 1 : 0;
     virtio_fs_enabled = ui->checkBoxVirtIOFS->isChecked() ? 1 : 0;
     virtio_vsock_enabled = ui->checkBoxVirtIOVsock->isChecked() ? 1 : 0;
+    virtio_msix_enabled = ui->checkBoxVirtIOMSIX->isChecked() ? 1 : 0;
 
     /* Memory expansion boards (shared slots; write the active family and
        clear the inactive one, matching the single-UI layout). */

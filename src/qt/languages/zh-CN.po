@@ -4824,3 +4824,9 @@ msgstr ""
 
 msgid "Guest CID"
 msgstr ""
+
+msgid "VirtIO MSI-X"
+msgstr ""
+
+msgid "VirtIO devices offer MSI-X. Only boards with an APIC deliver it; the real ones of that era could not."
+msgstr ""

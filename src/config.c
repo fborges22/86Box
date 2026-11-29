@@ -2976,6 +2976,7 @@ load_other_peripherals(void)
     virtio_9p_enabled      = !!ini_section_get_int(cat, "virtio_9p_enabled", 0);
     virtio_fs_enabled      = !!ini_section_get_int(cat, "virtio_fs_enabled", 0);
     virtio_vsock_enabled   = !!ini_section_get_int(cat, "virtio_vsock_enabled", 0);
+    virtio_msix_enabled    = !!ini_section_get_int(cat, "virtio_msix_enabled", 0);
     softpower_enabled      = !!ini_section_get_int(cat, "softpower_enabled", 0);
 
     if (!bugger_enabled)
@@ -3335,6 +3336,7 @@ config_load(void)
         virtio_9p_enabled      = 0;
         virtio_fs_enabled      = 0;
         virtio_vsock_enabled   = 0;
+        virtio_msix_enabled    = 0;
         for (i = 0; i < ISAROM_MAX; i++)
             isarom_type[i] = 0;
         for (i = 0; i < ISAMEM_MAX; i++)
@@ -4750,6 +4752,11 @@ save_other_peripherals(void)
         ini_section_delete_var(cat, "virtio_vsock_enabled");
     else
         ini_section_set_int(cat, "virtio_vsock_enabled", virtio_vsock_enabled);
+
+    if (virtio_msix_enabled == 0)
+        ini_section_delete_var(cat, "virtio_msix_enabled");
+    else
+        ini_section_set_int(cat, "virtio_msix_enabled", virtio_msix_enabled);
 
     if (softpower_enabled == 0)
         ini_section_delete_var(cat, "softpower_enabled");

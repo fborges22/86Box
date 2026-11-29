@@ -195,6 +195,7 @@ int      virtio_balloon_enabled                 = 0;              /* (C) enable 
 int      virtio_9p_enabled                      = 0;              /* (C) enable VirtIO 9P shared folder */
 int      virtio_fs_enabled                      = 0;              /* (C) enable VirtIO-FS shared folder */
 int      virtio_vsock_enabled                   = 0;              /* (C) enable VirtIO socket */
+int      virtio_msix_enabled                    = 0;              /* (C) VirtIO devices offer MSI-X */
 int      softpower_enabled                      = 0;              /* (C) enable PC Convertible-style soft power card */
 int      gameport_type[GAMEPORT_MAX]            = { 0, 0 };       /* (C) enable gameports */
 int      mcamem_type[MCAMEM_MAX]                = { 0, 0, 0, 0 }; /* (C) enable MCA mem cards */

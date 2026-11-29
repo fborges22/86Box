@@ -143,6 +143,8 @@ extern int            ioapic_apic_path_active(const void *ioapic);
 extern void           ioapic_set_intr_masked(void *ioapic, int masked);
 extern void           ioapic_set_window_enabled(void *ioapic, int enabled);
 extern void           ioapic_chip_irq(void *ioapic, uint8_t pin, int set);
+extern int            apic_msi_available(void);
+extern int            apic_msi_deliver(uint32_t addr, uint32_t data);
 extern const device_t ioapic_validated_up_device;
 extern const device_t validated_up_apic_board_device;
 extern const device_t integrated_cpu_lapic_device;

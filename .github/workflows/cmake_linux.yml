@@ -155,6 +155,7 @@ jobs:
           libserialport-dev
           libzstd-dev
           libarchive-dev
+          libvirglrenderer-dev
           ${{ matrix.ui.packages }}
 
       - name: Checkout repository

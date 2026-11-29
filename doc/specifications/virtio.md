@@ -45,16 +45,27 @@ Common to every device (`src/device/virtio_pci.c`).
 | 4 | 32-bit memory, not prefetchable | 16 KB | Modern registers |
 | ROM (30h) | Expansion ROM | 4 KB | Boot ROM (block and SCSI, when enabled) |
 
-- One interrupt, INTA#. There is **no MSI or MSI-X**: `config_msix_vector`
-  and `queue_msix_vector` always read FFFFh (`VIRTIO_MSI_NO_VECTOR`), so the
-  legacy device configuration always starts at offset 14h of BAR0. This is
-  deliberate: message signalled interrupts are memory writes to the local
-  APIC's window, and the processors 86Box emulates (P6 and older) don't
-  take them; an APIC "handles all memory accesses to addresses within the
-  4-KByte APIC register space and no external bus cycles are produced", so
-  a bus master's write there reaches nothing, and none of the emulated
-  chipsets supports MSI. A device offering the capability would only lead
-  drivers into interrupts that never arrive.
+- One interrupt, INTA#, by default. `config_msix_vector` and
+  `queue_msix_vector` then read FFFFh (`VIRTIO_MSI_NO_VECTOR`), and the
+  legacy device configuration starts at offset 14h of BAR0.
+- **MSI-X** is an option (Other peripherals, "VirtIO MSI-X"; off by
+  default) and is only offered on boards with an APIC (an IOAPIC the
+  machine sets up, such as the ASUS P/I-P65UP5 with the C-P6ND card). The
+  boards of the era couldn't deliver message signalled interrupts: an MSI
+  is a memory write to the local APIC's window, which a P6 APIC "handles
+  ... and no external bus cycles are produced" for, so a bus master's
+  write reaches nothing, and none of their chipsets forward it. 86Box
+  turns the write into an APIC bus message instead, as a later chipset
+  would. With the option on:
+  - capability 11h at 98h (after `VIRTIO_PCI_CAP_PCI_CFG`): one vector per
+    queue plus one, the table at BAR4 + 3800h and the PBA at BAR4 + 3C00h;
+  - `config_msix_vector` and `queue_msix_vector` take any vector below the
+    table size and read back FFFFh for anything else;
+  - while MSI-X is enabled, INTA# is never asserted, the queue interrupts
+    go to their vectors (none for FFFFh), configuration changes to theirs
+    (still setting the ISR's configuration bit), masked vectors set their
+    PBA bit and fire when unmasked, and the legacy block has the two
+    vector registers at 14h and 16h and the device configuration at 18h.
 - The interrupt is a level: it is asserted while the ISR is non-zero and
   `Interrupt Disable` (command register bit 10) is clear, and it drops when
   the ISR is read.
@@ -353,6 +364,13 @@ display). Every resource then lives on the host GPU, and scanout and cursor
 resources are read back for display. Fenced commands complete when the host
 GPU passes the fence. If virglrenderer can't start, the device carries on in
 2D and refuses the 3D commands.
+
+Builds: the Linux CI builds and the Debian package build with virglrenderer
+(`libvirglrenderer-dev`; the AppImage bundles the library). The Windows and
+macOS builds have no virglrenderer with a working EGL stack, so they build
+with `VIRGL` found missing and the card offers 2D only; nothing else is
+needed for them, as the option turns itself off when pkg-config doesn't
+find the library.
 
 ## Input (type 18)
 
