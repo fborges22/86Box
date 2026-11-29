@@ -200,6 +200,11 @@ pnp:        db      '$PnP'
             dw      0                       ; static resource info
 
 rom_bdf:    dw      0xffff                  ; written by init_entry
+rom_fix:    db      0x02                    ; keeps rom_bdf + rom_fix at 0 mod
+                                            ; 256, so the image's checksum
+                                            ; holds after init_entry (BIOSes
+                                            ; check it again and drop an
+                                            ; image that fails)
 
 str_mfg:    db      '86Box', 0
 %ifdef SCSI
@@ -244,6 +249,11 @@ stub_end:
 ; ---------------------------------------------------------------------------
 init_entry:
             mov     [cs:rom_bdf], ax        ; the image is writable now
+            push    ax
+            add     al, ah
+            neg     al
+            mov     [cs:rom_fix], al        ; the checksum stays right
+            pop     ax
             push    si
             mov     si, str_banner
             call    print

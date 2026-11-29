@@ -29,6 +29,7 @@
 #include <86box/dma.h>
 #include <86box/pci.h>
 #include <86box/device.h>
+#include <86box/rom.h>
 #include <86box/plat_unused.h>
 #include <86box/virtio.h>
 
@@ -126,6 +127,7 @@ virtio_device_reset(virtio_dev_t *vdev)
         vq->used           = 0;
         vq->last_avail_idx = 0;
         vq->used_idx       = 0;
+        vq->signalled_used_valid = 0;
     }
 
     virtio_update_irq(vdev);
@@ -209,6 +211,30 @@ static uint16_t
 vq_avail_flags(const virtio_queue_t *vq)
 {
     return mem_readw_phys((uint32_t) vq->avail);
+}
+
+/* VIRTIO_F_RING_EVENT_IDX (2.7.10): the driver's used_event follows the
+   available ring, the device's avail_event follows the used ring. */
+static uint16_t
+vq_used_event(const virtio_queue_t *vq)
+{
+    return mem_readw_phys((uint32_t) vq->avail + 4 + 2 * vq->size);
+}
+
+/* Ask for a notification as soon as anything past what was popped is made
+   available: every request is wanted at once. */
+static void
+vq_set_avail_event(virtio_dev_t *vdev, const virtio_queue_t *vq)
+{
+    if (virtio_has_feature(vdev, VIRTIO_F_RING_EVENT_IDX))
+        mem_writew_phys((uint32_t) vq->used + 4 + 8 * vq->size, vq->last_avail_idx);
+}
+
+/* vring_need_event() of the specification. */
+static int
+vq_need_event(uint16_t event_idx, uint16_t new_idx, uint16_t old_idx)
+{
+    return (uint16_t) (new_idx - event_idx - 1) < (uint16_t) (new_idx - old_idx);
 }
 
 int
@@ -314,6 +340,7 @@ virtio_queue_pop(virtio_dev_t *vdev, int q, virtio_elem_t *elem)
 
     head = mem_readw_phys((uint32_t) vq->avail + 4 + 2 * (vq->last_avail_idx % vq->size));
     vq->last_avail_idx++;
+    vq_set_avail_event(vdev, vq);
 
     elem->head    = head;
     elem->out_num = elem->in_num = 0;
@@ -333,6 +360,7 @@ void
 virtio_queue_unpop(virtio_dev_t *vdev, int q)
 {
     vdev->queues[q].last_avail_idx--;
+    vq_set_avail_event(vdev, &vdev->queues[q]);
 }
 
 void
@@ -361,13 +389,23 @@ virtio_queue_push_head(virtio_dev_t *vdev, int q, uint16_t head, uint32_t writte
 void
 virtio_queue_notify(virtio_dev_t *vdev, int q)
 {
-    const virtio_queue_t *vq = &vdev->queues[q];
+    virtio_queue_t *vq = &vdev->queues[q];
 
     if (!virtio_queue_ready(vdev, q))
         return;
 
-    if ((vq_avail_flags(vq) & VRING_AVAIL_F_NO_INTERRUPT) &&
-        !(virtio_has_feature(vdev, VIRTIO_F_NOTIFY_ON_EMPTY) && !virtio_queue_pending(vdev, q)))
+    if (virtio_has_feature(vdev, VIRTIO_F_RING_EVENT_IDX)) {
+        /* The flags are ignored; interrupt only when used_idx passed the
+           driver's used_event since the last interrupt. */
+        uint16_t old   = vq->signalled_used;
+        int      valid = vq->signalled_used_valid;
+
+        vq->signalled_used       = vq->used_idx;
+        vq->signalled_used_valid = 1;
+        if (valid && !vq_need_event(vq_used_event(vq), vq->used_idx, old))
+            return;
+    } else if ((vq_avail_flags(vq) & VRING_AVAIL_F_NO_INTERRUPT) &&
+               !(virtio_has_feature(vdev, VIRTIO_F_NOTIFY_ON_EMPTY) && !virtio_queue_pending(vdev, q)))
         return;
 
     vdev->isr |= VIRTIO_ISR_QUEUE;
@@ -536,6 +574,7 @@ legacy_set_pfn(virtio_dev_t *vdev, virtio_queue_t *vq, uint32_t pfn)
                          ~(uint64_t) (VIRTIO_LEGACY_VRING_ALIGN - 1);
     vq->last_avail_idx = 0;
     vq->used_idx       = 0;
+    vq->signalled_used_valid = 0;
     vq->enabled        = 1;
 
     virtio_log("VirtIO %s: legacy queue %i at %08X, size %i\n", vdev->name,
@@ -692,6 +731,7 @@ common_set(virtio_dev_t *vdev, uint16_t off, uint32_t val)
                 vq->enabled        = 1;
                 vq->last_avail_idx = 0;
                 vq->used_idx       = 0;
+                vq->signalled_used_valid = 0;
                 virtio_log("VirtIO %s: queue %i enabled, size %i, desc %08X\n", vdev->name,
                            vdev->queue_sel, vq->size, (uint32_t) vq->desc);
             }
@@ -1013,7 +1053,7 @@ virtio_pci_update_mappings(virtio_dev_t *vdev, uint8_t command)
 }
 
 static uint8_t
-rom_readb(uint32_t addr, void *priv)
+vrom_readb(uint32_t addr, void *priv)
 {
     const virtio_dev_t *vdev = (virtio_dev_t *) priv;
     uint32_t            off  = (addr - vdev->rom_base) & (vdev->rom_size - 1);
@@ -1022,28 +1062,55 @@ rom_readb(uint32_t addr, void *priv)
 }
 
 void
-virtio_pci_set_rom(virtio_dev_t *vdev, const uint8_t *rom, uint32_t len, int enable)
+virtio_pci_set_rom(virtio_dev_t *vdev, const char *fn, int enable)
 {
-    if (!enable || (rom == NULL) || (len == 0))
+    FILE *fp;
+    long  len;
+
+    if (!enable || (fn == NULL))
         return;
 
-    vdev->rom      = rom;
-    vdev->rom_len  = len;
+    fp = rom_fopen(fn, "rb");
+    if (fp == NULL) {
+        pclog("%s: boot ROM %s not found, continuing without it\n", vdev->name, fn);
+        return;
+    }
+
+    fseek(fp, 0, SEEK_END);
+    len = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+
+    /* A PCI expansion ROM image: 55 AA, at most 64 KB here. */
+    if ((len >= 512) && (len <= 0x10000)) {
+        vdev->rom = malloc(len);
+        if (fread(vdev->rom, 1, len, fp) != (size_t) len || (vdev->rom[0] != 0x55) || (vdev->rom[1] != 0xaa)) {
+            free(vdev->rom);
+            vdev->rom = NULL;
+        }
+    }
+    fclose(fp);
+
+    if (vdev->rom == NULL) {
+        pclog("%s: boot ROM %s is not a valid ROM image\n", vdev->name, fn);
+        return;
+    }
+
+    vdev->rom_len  = (uint32_t) len;
     vdev->rom_size = 0x800;
-    while (vdev->rom_size < len)
+    while (vdev->rom_size < vdev->rom_len)
         vdev->rom_size <<= 1;
 }
 
 static uint16_t
-rom_readw(uint32_t addr, void *priv)
+vrom_readw(uint32_t addr, void *priv)
 {
-    return rom_readb(addr, priv) | (rom_readb(addr + 1, priv) << 8);
+    return vrom_readb(addr, priv) | (vrom_readb(addr + 1, priv) << 8);
 }
 
 static uint32_t
-rom_readl(uint32_t addr, void *priv)
+vrom_readl(uint32_t addr, void *priv)
 {
-    return rom_readw(addr, priv) | ((uint32_t) rom_readw(addr + 2, priv) << 16);
+    return vrom_readw(addr, priv) | ((uint32_t) vrom_readw(addr + 2, priv) << 16);
 }
 
 /* Access the BAR through the VIRTIO_PCI_CAP_PCI_CFG window. */
@@ -1289,6 +1356,8 @@ virtio_legacy_device_id(uint16_t type)
             return 0x1004;
         case VIRTIO_ID_RNG:
             return 0x1005;
+        case VIRTIO_ID_9P:
+            return 0x1009;
         default:
             fatal("VirtIO: device type %i has no transitional ID\n", type);
             return 0;
@@ -1316,7 +1385,8 @@ virtio_pci_init(virtio_dev_t *vdev, uint8_t add_type, int own_pci)
         vdev->subsystem = vdev->legacy ? vdev->type : 0x1100;
 
     vdev->host_features |= VIRTIO_BIT(VIRTIO_F_VERSION_1) |
-                           VIRTIO_BIT(VIRTIO_F_RING_INDIRECT_DESC);
+                           VIRTIO_BIT(VIRTIO_F_RING_INDIRECT_DESC) |
+                           VIRTIO_BIT(VIRTIO_F_RING_EVENT_IDX);
     if (vdev->legacy)
         vdev->host_features |= VIRTIO_BIT(VIRTIO_F_NOTIFY_ON_EMPTY);
 
@@ -1339,7 +1409,7 @@ virtio_pci_init(virtio_dev_t *vdev, uint8_t add_type, int own_pci)
     if ((vdev->rom != NULL) && vdev->rom_size) {
         vdev->rom_mapping = calloc(1, sizeof(mem_mapping_t));
         mem_mapping_add(vdev->rom_mapping, 0, 0,
-                        rom_readb, rom_readw, rom_readl,
+                        vrom_readb, vrom_readw, vrom_readl,
                         NULL, NULL, NULL,
                         NULL, MEM_MAPPING_EXTERNAL, vdev);
         mem_mapping_disable(vdev->rom_mapping);
@@ -1363,4 +1433,6 @@ virtio_pci_close(virtio_dev_t *vdev)
         free(vdev->rom_mapping);
         vdev->rom_mapping = NULL;
     }
+    free(vdev->rom);
+    vdev->rom = NULL;
 }

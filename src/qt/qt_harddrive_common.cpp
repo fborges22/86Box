@@ -65,6 +65,7 @@ Harddrives::populateBuses(QAbstractItemModel *model)
     rows.add("ATAPI", HDD_BUS_ATAPI);
     rows.add("SCSI", HDD_BUS_SCSI);
     rows.add("LPT", HDD_BUS_LPT);
+    rows.add("VirtIO", HDD_BUS_VIRTIO);
 }
 
 void
@@ -185,6 +186,7 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
     const bool  is_ide  = (bus == HDD_BUS_IDE) || (bus == HDD_BUS_ATAPI);
     const bool  is_scsi = (bus == HDD_BUS_SCSI);
     const bool  is_hdc  = (bus == HDD_BUS_MFM) || (bus == HDD_BUS_XTA) || (bus == HDD_BUS_ESDI);
+    const bool  is_virtio = (bus == HDD_BUS_VIRTIO);
     switch (bus) {
         case HDD_BUS_MFM:
             owned   = hdcPlan(owners, bus);
@@ -201,6 +203,14 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             /* The one controller of the bus, to name on its channels. */
             owned   = hdcPlan(owners, bus);
             busRows = 2;
+            busesToCheck.append(bus);
+            break;
+        case HDD_BUS_VIRTIO:
+            /* One VirtIO block PCI function per disk. */
+            owned   = hdcPlan(owners, bus);
+            shifter = 0;
+            orer    = 0xff;
+            busRows = HDD_VIRTIO_MAX;
             busesToCheck.append(bus);
             break;
         case HDD_BUS_IDE:
@@ -302,6 +312,8 @@ Harddrives::populateBusChannels(QAbstractItemModel *model, int bus, SettingsBusT
             model->setData(idx, QString("%1:%2 %3").arg(i >> 4).arg(i & 15, 2, 10, QChar('0')).arg(ownerName(i >> 4, owners, owned)));
         else if (is_hdc)
             model->setData(idx, QString("%1:%2 %3").arg(i >> 1).arg(i & 1).arg(ownerName(i >> 1, owners, owned)));
+        else if (is_virtio)
+            model->setData(idx, QString("%1 %2").arg(i).arg(ownerName(0, owners, owned)));
         else
             model->setData(idx, QString("%1:%2").arg(i >> shifter).arg(i & orer, subChannelWidth, 10, QChar('0')));
         model->setData(idx, ((i >> shifter) << shifter) | (i & orer), Qt::UserRole);
@@ -375,6 +387,13 @@ Harddrives::BusChannelName(uint8_t bus, uint8_t channel)
             busName = QString("%1 %2:%3 %4").arg((bus == HDD_BUS_IDE) ? "IDE" : "ATAPI")
                           .arg(channel >> 1).arg(channel & 1)
                           .arg(ownerName(channel >> 1, owners, owned));
+            break;
+        }
+        case HDD_BUS_VIRTIO: {
+            bus_owner_t owner;
+            const int   owned = hdcPlan(&owner, bus);
+
+            busName = QString("VirtIO %1 %2").arg(channel).arg(ownerName(0, &owner, owned));
             break;
         }
         case HDD_BUS_SCSI: {

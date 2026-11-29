@@ -97,8 +97,12 @@ char_automation_init(UNUSED(const device_t *info))
 
     dev->char_port = char_attach(0, char_automation_read, char_automation_write, char_automation_status,
                                  char_automation_control, NULL, dev);
-    /* serial_devices_init() names the port "COMn". */
-    dev->port = atoi(dev->char_port->name + 3);
+    /* serial_devices_init() names the port "COMn"; the one other port
+       (the VirtIO console) takes the automation port after the COM ports. */
+    if (!strncmp(dev->char_port->name, "COM", 3))
+        dev->port = atoi(dev->char_port->name + 3);
+    else
+        dev->port = AUTOMATION_VIRTIO_CONSOLE_PORT;
     automation_serial_attach(dev->port, 1);
 
     return dev;

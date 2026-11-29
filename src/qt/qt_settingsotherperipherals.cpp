@@ -235,6 +235,24 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
     ui->checkBoxVirtIOConsole->setChecked(virtio_console_enabled > 0);
     ui->pushButtonConfigureVirtIOConsole->setEnabled(ui->checkBoxVirtIOConsole->isChecked());
     virtio_console_cfg_changed = 0;
+    ui->checkBoxVirtIOBalloon->setChecked(virtio_balloon_enabled > 0);
+    ui->pushButtonConfigureVirtIOBalloon->setEnabled(ui->checkBoxVirtIOBalloon->isChecked());
+    ui->checkBoxVirtIO9P->setChecked(virtio_9p_enabled > 0);
+    ui->pushButtonConfigureVirtIO9P->setEnabled(ui->checkBoxVirtIO9P->isChecked());
+    ui->checkBoxVirtIOFS->setChecked(virtio_fs_enabled > 0);
+    ui->pushButtonConfigureVirtIOFS->setEnabled(ui->checkBoxVirtIOFS->isChecked());
+    ui->checkBoxVirtIOVsock->setChecked(virtio_vsock_enabled > 0);
+    ui->pushButtonConfigureVirtIOVsock->setEnabled(ui->checkBoxVirtIOVsock->isChecked());
+#ifndef VIRTIO_HOST_POSIX
+    /* The host folder and socket devices need a POSIX host. */
+    ui->checkBoxVirtIO9P->setVisible(false);
+    ui->pushButtonConfigureVirtIO9P->setVisible(false);
+    ui->checkBoxVirtIOFS->setVisible(false);
+    ui->pushButtonConfigureVirtIOFS->setVisible(false);
+    ui->checkBoxVirtIOVsock->setVisible(false);
+    ui->pushButtonConfigureVirtIOVsock->setVisible(false);
+#endif
+    virtio_extra_cfg_changed = 0;
 
     unittester_cfg_changed     = 0;
     softpower_cfg_changed      = 0;
@@ -365,9 +383,21 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
     ui->checkBoxVirtIORNG->setEnabled(machineHasPci);
     ui->checkBoxVirtIOConsole->setEnabled(machineHasPci);
     ui->pushButtonConfigureVirtIOConsole->setEnabled(machineHasPci && ui->checkBoxVirtIOConsole->isChecked());
+    ui->checkBoxVirtIOBalloon->setEnabled(machineHasPci);
+    ui->pushButtonConfigureVirtIOBalloon->setEnabled(machineHasPci && ui->checkBoxVirtIOBalloon->isChecked());
+    ui->checkBoxVirtIO9P->setEnabled(machineHasPci);
+    ui->pushButtonConfigureVirtIO9P->setEnabled(machineHasPci && ui->checkBoxVirtIO9P->isChecked());
+    ui->checkBoxVirtIOFS->setEnabled(machineHasPci);
+    ui->pushButtonConfigureVirtIOFS->setEnabled(machineHasPci && ui->checkBoxVirtIOFS->isChecked());
+    ui->checkBoxVirtIOVsock->setEnabled(machineHasPci);
+    ui->pushButtonConfigureVirtIOVsock->setEnabled(machineHasPci && ui->checkBoxVirtIOVsock->isChecked());
     if (!machineHasPci) {
         ui->checkBoxVirtIORNG->setChecked(false);
         ui->checkBoxVirtIOConsole->setChecked(false);
+        ui->checkBoxVirtIOBalloon->setChecked(false);
+        ui->checkBoxVirtIO9P->setChecked(false);
+        ui->checkBoxVirtIOFS->setChecked(false);
+        ui->checkBoxVirtIOVsock->setChecked(false);
     }
 
     if (!machineHasIsa) {
@@ -509,6 +539,11 @@ SettingsOtherPeripherals::changed()
     has_changed |= (virtio_rng_enabled     != (ui->checkBoxVirtIORNG->isChecked() ? 1 : 0));
     has_changed |= (virtio_console_enabled != (ui->checkBoxVirtIOConsole->isChecked() ? 1 : 0));
     has_changed |= virtio_console_cfg_changed;
+    has_changed |= (virtio_balloon_enabled != (ui->checkBoxVirtIOBalloon->isChecked() ? 1 : 0));
+    has_changed |= (virtio_9p_enabled != (ui->checkBoxVirtIO9P->isChecked() ? 1 : 0));
+    has_changed |= (virtio_fs_enabled != (ui->checkBoxVirtIOFS->isChecked() ? 1 : 0));
+    has_changed |= (virtio_vsock_enabled != (ui->checkBoxVirtIOVsock->isChecked() ? 1 : 0));
+    has_changed |= virtio_extra_cfg_changed;
 
     /* Memory expansion boards (shared slots; active family by machine). */
     {
@@ -565,6 +600,10 @@ SettingsOtherPeripherals::save(int soft)
     novell_keycard_enabled = ui->checkBoxKeyCard->isChecked() ? 1 : 0;
     virtio_rng_enabled     = ui->checkBoxVirtIORNG->isChecked() ? 1 : 0;
     virtio_console_enabled = ui->checkBoxVirtIOConsole->isChecked() ? 1 : 0;
+    virtio_balloon_enabled = ui->checkBoxVirtIOBalloon->isChecked() ? 1 : 0;
+    virtio_9p_enabled = ui->checkBoxVirtIO9P->isChecked() ? 1 : 0;
+    virtio_fs_enabled = ui->checkBoxVirtIOFS->isChecked() ? 1 : 0;
+    virtio_vsock_enabled = ui->checkBoxVirtIOVsock->isChecked() ? 1 : 0;
 
     /* Memory expansion boards (shared slots; write the active family and
        clear the inactive one, matching the single-UI layout). */
@@ -1016,4 +1055,58 @@ void
 SettingsOtherPeripherals::on_pushButtonConfigureVirtIOConsole_clicked()
 {
     virtio_console_cfg_changed |= DeviceConfig::ConfigureDevice(&virtio_console_device);
+}
+
+void
+SettingsOtherPeripherals::on_checkBoxVirtIOBalloon_stateChanged(int arg1)
+{
+    ui->pushButtonConfigureVirtIOBalloon->setEnabled(arg1 != 0);
+}
+
+void
+SettingsOtherPeripherals::on_pushButtonConfigureVirtIOBalloon_clicked()
+{
+    virtio_extra_cfg_changed |= DeviceConfig::ConfigureDevice(&virtio_balloon_device);
+}
+
+void
+SettingsOtherPeripherals::on_checkBoxVirtIO9P_stateChanged(int arg1)
+{
+    ui->pushButtonConfigureVirtIO9P->setEnabled(arg1 != 0);
+}
+
+void
+SettingsOtherPeripherals::on_pushButtonConfigureVirtIO9P_clicked()
+{
+#ifdef VIRTIO_HOST_POSIX
+    virtio_extra_cfg_changed |= DeviceConfig::ConfigureDevice(&virtio_9p_device);
+#endif
+}
+
+void
+SettingsOtherPeripherals::on_checkBoxVirtIOFS_stateChanged(int arg1)
+{
+    ui->pushButtonConfigureVirtIOFS->setEnabled(arg1 != 0);
+}
+
+void
+SettingsOtherPeripherals::on_pushButtonConfigureVirtIOFS_clicked()
+{
+#ifdef VIRTIO_HOST_POSIX
+    virtio_extra_cfg_changed |= DeviceConfig::ConfigureDevice(&virtio_fs_device);
+#endif
+}
+
+void
+SettingsOtherPeripherals::on_checkBoxVirtIOVsock_stateChanged(int arg1)
+{
+    ui->pushButtonConfigureVirtIOVsock->setEnabled(arg1 != 0);
+}
+
+void
+SettingsOtherPeripherals::on_pushButtonConfigureVirtIOVsock_clicked()
+{
+#ifdef VIRTIO_HOST_POSIX
+    virtio_extra_cfg_changed |= DeviceConfig::ConfigureDevice(&virtio_vsock_device);
+#endif
 }

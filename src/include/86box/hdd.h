@@ -95,8 +95,16 @@ enum {
     HDD_BUS_SCSI     = 9,
     HDD_BUS_USB      = 10,
     HDD_BUS_SASI     = 16, /* Shared storage UI IDs 12..15 belong to CD-ROM buses. */
-    HDD_BUS_MAX      = HDD_BUS_SASI + 1
+    HDD_BUS_VIRTIO   = 17, /* VirtIO block: one PCI function per disk. */
+    HDD_BUS_MAX      = HDD_BUS_VIRTIO + 1
 };
+
+/* The status bar tags have 4 bits for the item: bus VirtIO's hard disk
+   icon is slot 4, which no hard disk bus uses (4 and 5 are CD-ROM only). */
+#define HDD_SB_VIRTIO 4
+
+/* Disks on bus VirtIO: each is its own VirtIO block PCI function. */
+#define HDD_VIRTIO_MAX 4
 #endif
 
 /* The bridge of a hard disk on bus LPT. */
@@ -187,6 +195,7 @@ typedef struct hard_disk_t {
         uint8_t           xta_channel;
         uint8_t           ide_channel;
         uint8_t           scsi_id;
+        uint8_t           virtio_channel;
     };
 
     uint8_t            bus_type;

@@ -30,6 +30,12 @@
 
 #include <stdint.h>
 
+/* The devices that reach host files and sockets (9P, VirtIO-FS, vsock) use
+   POSIX interfaces: they are built on Linux, macOS and the BSDs. */
+#if !defined(_WIN32)
+#    define VIRTIO_HOST_POSIX 1
+#endif
+
 /* PCI identification. */
 #define VIRTIO_PCI_VENDOR_ID          0x1af4
 #define VIRTIO_PCI_SUBVENDOR_ID       0x1af4
@@ -42,9 +48,12 @@
 #define VIRTIO_ID_RNG     4
 #define VIRTIO_ID_BALLOON 5
 #define VIRTIO_ID_SCSI    8
+#define VIRTIO_ID_9P      9
 #define VIRTIO_ID_GPU     16
 #define VIRTIO_ID_INPUT   18
+#define VIRTIO_ID_VSOCK   19
 #define VIRTIO_ID_SOUND   25
+#define VIRTIO_ID_FS      26
 
 /* Device status bits (section 2.1). */
 #define VIRTIO_STATUS_ACKNOWLEDGE        0x01
@@ -126,6 +135,9 @@ typedef struct virtio_queue_t {
     uint64_t used;
     uint16_t last_avail_idx;
     uint16_t used_idx;
+    /* VIRTIO_F_RING_EVENT_IDX: used_idx at the last interrupt raised. */
+    uint16_t signalled_used;
+    uint8_t  signalled_used_valid;
 } virtio_queue_t;
 
 typedef struct virtio_sg_t {
@@ -206,9 +218,9 @@ struct virtio_dev_t {
     uint8_t             mmio_bar;
     uint8_t             io_enabled;
 
-    /* Expansion ROM (BAR at 30h): the image and its length, set before
-       virtio_pci_init(); NULL for none. */
-    const uint8_t      *rom;
+    /* Expansion ROM (BAR at 30h): the image and its length, set by
+       virtio_pci_set_rom() before virtio_pci_init(); NULL for none. */
+    uint8_t            *rom;
     uint32_t            rom_len;
     uint32_t            rom_size;    /* the BAR's size: a power of two */
     uint32_t            rom_base;
@@ -222,6 +234,10 @@ extern "C" {
 /* Other peripherals (86box.c). */
 extern int virtio_rng_enabled;
 extern int virtio_console_enabled;
+extern int virtio_balloon_enabled;
+extern int virtio_9p_enabled;
+extern int virtio_fs_enabled;
+extern int virtio_vsock_enabled;
 
 /* Set up the transport. With own_pci set, the core registers the PCI card
    itself (add_type is a PCI_ADD_* value); otherwise the caller owns the
@@ -315,16 +331,36 @@ extern virtio_dev_t *virtio_gpu_vdev(virtio_gpu_t *gpu);
 extern int           virtio_gpu_scanout_active(virtio_gpu_t *gpu, int *w, int *h);
 extern void          virtio_gpu_hwcursor_draw(struct svga_t *svga, int displine);
 
-/* Give the device the boot ROM (an expansion ROM BAR) if `enable`. */
-extern void     virtio_pci_set_rom(virtio_dev_t *vdev, const uint8_t *rom, uint32_t len, int enable);
+/* Give the device the boot ROM `fn` (from the ROM directory) as an
+   expansion ROM BAR, if `enable`; without the file, the device has none. */
+extern void     virtio_pci_set_rom(virtio_dev_t *vdev, const char *fn, int enable);
 
-/* The boot ROMs (virtio_roms.c, built from src/device/virtio_rom/). */
-extern const uint8_t  virtio_blk_rom[];
-extern const uint32_t virtio_blk_rom_size;
-extern const uint8_t  virtio_scsi_rom[];
-extern const uint32_t virtio_scsi_rom_size;
+/* The boot ROMs, built from src/device/virtio_rom/ (see mkrom.py). */
+#define VIRTIO_BLK_ROM_PATH  "roms/hdd/virtio/virtio_blk.bin"
+#define VIRTIO_SCSI_ROM_PATH "roms/hdd/virtio/virtio_scsi.bin"
+
+/* The memory balloon (virtio_balloon.c), for the automation socket. Pages
+   are 4 KB. */
+#define VIRTIO_BALLOON_S_NR 16 /* statistics tags kept (VIRTIO_BALLOON_S_*) */
+typedef struct virtio_balloon_info_t {
+    uint32_t target;   /* pages the host asks for */
+    uint32_t actual;   /* pages the driver says it has given */
+    uint32_t inflated; /* pages handed over on the inflate queue, net */
+    int      driver;   /* the driver is up */
+    uint32_t stats_valid; /* bit n: stats[n] was reported */
+    uint32_t stats_count; /* statistics reports received */
+    uint64_t stats[VIRTIO_BALLOON_S_NR];
+} virtio_balloon_info_t;
+extern int virtio_balloon_query(virtio_balloon_info_t *info);
+extern int virtio_balloon_set_target(uint32_t pages);
 
 #ifdef EMU_DEVICE_H
+extern const device_t virtio_balloon_device;
+#ifdef VIRTIO_HOST_POSIX
+extern const device_t virtio_9p_device;
+extern const device_t virtio_fs_device;
+extern const device_t virtio_vsock_device;
+#endif
 extern const device_t virtio_net_device;
 extern const device_t virtio_blk_device;
 extern const device_t virtio_scsi_device;

@@ -115,7 +115,7 @@ static const struct {
     { &ide_pci_2ch_device                   },
     { &pdc20269_device                      },
     { &ide_w83769f_pci_device               }, /* PCI variant? TODO: to add implement W83759 IDE controller */
-    { &virtio_blk_device                    },
+    { &virtio_blk_device,                 HDD_BUS_VIRTIO },
     { NULL                                  }
     // clang-format on
 };
@@ -233,11 +233,13 @@ hdc_plan(bus_owner_t *owner, int bus, int mach, const int hdc[])
             if (!IS_ARCH(mach, MACHINE_PC98))
                 return 0;
             break;
+        case HDD_BUS_VIRTIO:
+            break; /* never on board */
         default:
             return 0;
     }
 
-    if ((m->flags & flag) && (hdc[0] == HDC_INTERNAL)) {
+    if (flag && (m->flags & flag) && (hdc[0] == HDC_INTERNAL)) {
         owner->onboard = 1;
         return 1;
     }
@@ -251,6 +253,15 @@ hdc_plan(bus_owner_t *owner, int bus, int mach, const int hdc[])
     }
 
     return 0;
+}
+
+/* Does the configured machine have a controller for `bus`? */
+int
+hdc_has_bus(int bus)
+{
+    bus_owner_t owner;
+
+    return hdc_plan(&owner, bus, machine, hdc_current);
 }
 
 int

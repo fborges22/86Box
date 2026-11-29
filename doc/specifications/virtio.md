@@ -10,15 +10,22 @@ written against it.
 | Device | Where to select it | PCI ID | Revision | Class | Interfaces |
 |---|---|---|---|---|---|
 | Network | Network card "VirtIO Network" | 1AF4:1000 | 0 | 02 00 00 | legacy + modern |
-| Block | Hard disk controller "VirtIO Block" | 1AF4:1001 | 0 | 01 00 00 | legacy + modern |
+| Block | Hard disk controller "VirtIO Block", one function per disk on bus VirtIO | 1AF4:1001 | 0 | 01 00 00 | legacy + modern |
+| Balloon | Other peripherals, "VirtIO Balloon" | 1AF4:1002 | 0 | 05 FF 00 | legacy + modern |
 | Console | Other peripherals, "VirtIO Console" | 1AF4:1003 | 0 | 07 80 00 | legacy + modern |
 | SCSI | SCSI card "VirtIO SCSI" | 1AF4:1004 | 0 | 01 00 00 | legacy + modern |
 | Entropy | Other peripherals, "VirtIO RNG" | 1AF4:1005 | 0 | 00 FF 00 | legacy + modern |
+| 9P | Other peripherals, "VirtIO 9P Shared Folder" (*) | 1AF4:1009 | 0 | 00 02 00 | legacy + modern |
 | GPU (VGA) | Video card "VirtIO VGA" | 1AF4:1050 | 1 | 03 00 00 | modern |
 | Input (mouse) | Mouse "VirtIO Mouse" | 1AF4:1052 | 1 | 09 02 00 | modern |
 | Input (tablet) | Tablet "VirtIO Tablet" | 1AF4:1052 | 1 | 09 02 00 | modern |
 | Input (keyboard) | Option of the mouse and the tablet | 1AF4:1052 | 1 | 09 00 00 | modern |
 | Sound | Sound card "VirtIO Sound" | 1AF4:1059 | 1 | 04 01 00 | modern |
+| Socket | Other peripherals, "VirtIO Socket" (*) | 1AF4:1053 | 1 | 07 80 00 | modern |
+| File system | Other peripherals, "VirtIO-FS Shared Folder" (*) | 1AF4:105A | 1 | 01 80 00 | modern |
+
+(*) Built on Linux, macOS and the BSDs only: they use POSIX file and UNIX
+socket interfaces.
 
 The subsystem vendor is 1AF4. The subsystem device is the VirtIO device type
 for the transitional (revision 0) devices, as the legacy interface requires,
@@ -40,7 +47,14 @@ Common to every device (`src/device/virtio_pci.c`).
 
 - One interrupt, INTA#. There is **no MSI or MSI-X**: `config_msix_vector`
   and `queue_msix_vector` always read FFFFh (`VIRTIO_MSI_NO_VECTOR`), so the
-  legacy device configuration always starts at offset 14h of BAR0.
+  legacy device configuration always starts at offset 14h of BAR0. This is
+  deliberate: message signalled interrupts are memory writes to the local
+  APIC's window, and the processors 86Box emulates (P6 and older) don't
+  take them; an APIC "handles all memory accesses to addresses within the
+  4-KByte APIC register space and no external bus cycles are produced", so
+  a bus master's write there reaches nothing, and none of the emulated
+  chipsets supports MSI. A device offering the capability would only lead
+  drivers into interrupts that never arrive.
 - The interrupt is a level: it is asserted while the ISR is non-zero and
   `Interrupt Disable` (command register bit 10) is clear, and it drops when
   the ISR is read.
@@ -102,11 +116,12 @@ Offered by every device, in addition to its own:
 | Bit | Feature |
 |---|---|
 | 28 | `VIRTIO_F_RING_INDIRECT_DESC` |
+| 29 | `VIRTIO_F_RING_EVENT_IDX` |
 | 32 | `VIRTIO_F_VERSION_1` (modern interface only) |
 | 24 | `VIRTIO_F_NOTIFY_ON_EMPTY` (transitional devices) |
 
-Not offered: `VIRTIO_F_RING_EVENT_IDX`, packed rings, `ACCESS_PLATFORM`,
-notification data, queue reset.
+Not offered: packed rings, `ACCESS_PLATFORM`, notification data, queue
+reset.
 
 - With `VERSION_1` negotiated the device follows the 1.0+ rules (for
   example the 12-byte network header); without it, the legacy ones.
@@ -114,8 +129,13 @@ notification data, queue reset.
   feature that wasn't offered.
 - Writing 0 to the device status resets the device. PCI reset does too,
   and also clears the BARs and the command register.
-- `VRING_AVAIL_F_NO_INTERRUPT` is honoured; `VRING_USED_F_NO_NOTIFY` is
-  never set, so every notification is processed.
+- Without `EVENT_IDX`, `VRING_AVAIL_F_NO_INTERRUPT` is honoured and
+  `VRING_USED_F_NO_NOTIFY` is never set, so every notification is processed.
+- With `EVENT_IDX`, the flags are ignored as the specification says: an
+  interrupt is raised only when the used index passes the driver's
+  `used_event`, counting from the last interrupt; and the device's
+  `avail_event` always equals the next request it will take, so the driver
+  notifies as soon as it makes anything new available.
 - Unless noted, a request is completed **before the notify write returns**,
   and the used ring is updated and the interrupt raised in that same write.
   The device doesn't care about descriptor order: device-readable and
@@ -162,10 +182,13 @@ control queue, one queue pair.
 
 ## Block (type 2)
 
-`src/disk/hdc_virtio_blk.c`. One request queue of 256 entries. The disk is a
-**raw image file** chosen in the device configuration (512-byte sectors);
-use VirtIO SCSI for the disks configured in the hard disk settings. It has
-a [boot ROM](#boot-rom).
+`src/disk/hdc_virtio_blk.c`. Select the hard disk controller "VirtIO Block",
+then give hard disks the bus **VirtIO** in the hard disk settings: channels
+0 to 3, and each disk becomes its own VirtIO block PCI function, in channel
+order (as QEMU's `virtio-blk-pci`). The disks go through the usual hard disk
+image layer, so raw, HDI, HDX and VHD (fixed, dynamic, differencing) images
+all work, and a write-protected disk is offered read-only. One request
+queue of 256 entries per disk. Each has a [boot ROM](#boot-rom).
 
 | Bit | Feature |
 |---|---|
@@ -175,6 +198,8 @@ a [boot ROM](#boot-rom).
 | 5 | `VIRTIO_BLK_F_RO` (only when read-only) |
 | 6 | `VIRTIO_BLK_F_BLK_SIZE` |
 | 9 | `VIRTIO_BLK_F_FLUSH` |
+| 13 | `VIRTIO_BLK_F_DISCARD` (not when read-only) |
+| 14 | `VIRTIO_BLK_F_WRITE_ZEROES` (not when read-only) |
 | 27 | `VIRTIO_F_ANY_LAYOUT` |
 
 | Offset | Size | Configuration |
@@ -182,13 +207,23 @@ a [boot ROM](#boot-rom).
 | 0 | 8 | Capacity in 512-byte sectors |
 | 8 | 4 | `size_max`: 65536 |
 | 12 | 4 | `seg_max`: 254 |
-| 16 | 2+1+1 | Geometry: cylinders (capacity / 1008, at most 65535), 16 heads, 63 sectors |
+| 16 | 2+1+1 | Geometry: the hard disk settings' cylinders (at most 65535), heads and sectors |
 | 20 | 4 | Block size: 512 |
 | 24 | 12 | Zero (topology, writeback, num_queues: not offered) |
+| 36 | 4 | `max_discard_sectors`: 65536 |
+| 40 | 4 | `max_discard_seg`: 1 |
+| 44 | 4 | `discard_sector_alignment`: 1 |
+| 48 | 4 | `max_write_zeroes_sectors`: 65536 |
+| 52 | 4 | `max_write_zeroes_seg`: 1 |
+| 56 | 1 | `write_zeroes_may_unmap`: 0 |
 
 Requests: `IN` (0), `OUT` (1), `FLUSH` (4), `GET_ID` (8, a 20-byte serial
-"86BOX-VIRTIO-BLK-*n*"). Anything else gets `UNSUPP`; a transfer that isn't a
-whole number of sectors or goes past the end gets `IOERR`.
+"86BOX-VIRTIO-BLK-*channel*"), `DISCARD` (11: accepted and ignored, which
+the specification allows, as discard is a hint) and `WRITE_ZEROES` (13:
+the sectors are zeroed in the image; the "unmap" flag is accepted).
+Anything else gets `UNSUPP`; a transfer that isn't a whole number of
+sectors or goes past the end gets `IOERR`. The status bar shows the disks'
+activity as "Hard disk (VirtIO)".
 
 ## Console (type 3)
 
@@ -206,12 +241,30 @@ whole number of sectors or goes past the end gets `IOERR`.
 | 4 | 4 | `max_nr_ports` (1; multiport isn't offered) |
 | 8 | 4 | `emerg_wr`: write a character to output it at once |
 
-What the guest sends goes to the output file of the device configuration, or
-to the 86Box log when there is none. Nothing is ever received: receive
-buffers are held. `emerg_wr` works as soon as the configuration space can be
-written, before any queue is set up, which makes it a handy debug output
-while bringing up a new driver (any VirtIO device: put the console in the
-machine just for this).
+The host side is chosen with the device's "Host connection" option: one of
+the character devices of the COM ports.
+
+| Host connection | What it is |
+|---|---|
+| None | What the guest sends goes to the output file of the device configuration, or to the 86Box log when there is none; nothing is received. |
+| Virtual console | A terminal on the host (`stdio` backend: standard input/output, a pseudoterminal, a terminal emulator or a command). |
+| Named pipe | A named pipe (Windows) or a pair of FIFOs `<path>.in` / `<path>.out` (elsewhere), at the "path" option. |
+| Host serial port | A host serial device at the "path" option. |
+| Automation socket | The [automation socket](automation.md)'s serial port 9 (`serial read 9`, `serial write 9 <hex>`, `wait serial ... 9 ...`). |
+
+With a host connection, the guest's output goes to it and its input fills
+the receive buffers: the backend is polled every millisecond of emulated
+time, and when the driver gives new receive buffers. Only what a buffer can
+hold is taken from the backend, so nothing is lost when the guest reads
+slowly. The backend's other settings are in its own section of the
+configuration, `[<backend name> #9]` (for example `[Virtual Console (COM)
+#9]`); "path" is copied there. Remember that a Linux `hvc` console line is
+reset to cooked mode with echo each time it's opened.
+
+`emerg_wr` works as soon as the configuration space can be written, before
+any queue is set up, which makes it a handy debug output while bringing up
+a new driver (any VirtIO device: put the console in the machine just for
+this).
 
 ## Entropy (type 4)
 
@@ -354,21 +407,130 @@ transmits, queue 3 receives.
 - `PCM_RELEASE` completes all pending requests. A device reset drops them
   without completing them, as the queues are gone.
 
+## Balloon (type 5)
+
+`src/device/virtio_balloon.c`. The traditional memory balloon: queue 0
+inflates, queue 1 deflates, queue 2 carries statistics.
+
+| Bit | Feature |
+|---|---|
+| 1 | `VIRTIO_BALLOON_F_STATS_VQ` |
+| 2 | `VIRTIO_BALLOON_F_DEFLATE_ON_OOM` |
+
+| Offset | Size | Configuration |
+|---|---|---|
+| 0 | 4 | `num_pages`: the target, in 4 KB pages |
+| 4 | 4 | `actual`: written by the driver |
+
+- The target starts at the device option "Balloon size at start (MB)" and
+  is changed while the machine runs with the automation socket's `balloon
+  <MB>` request (a configuration interrupt tells the driver); `balloon`
+  alone reports the target, `actual`, the pages handed over, and the
+  guest's statistics.
+- 86Box allocates guest RAM as one block, so the pages the guest gives up
+  are only counted, not returned to the host: the balloon is for running
+  guests and drivers under memory pressure and for reading the guest's
+  memory statistics.
+- The statistics buffer is held and given back every "Memory statistics
+  interval" seconds of emulated time (0: never), which makes the driver
+  send fresh figures.
+
+## 9P shared folder (type 9)
+
+`src/device/virtio_9p.c`, with `src/device/virtio_hostfs.c`. A host folder
+(device option "Shared folder") served with **9P2000.L**; Linux mounts it
+with `mount -t 9p -o trans=virtio,version=9p2000.L <tag> <dir>` (modules
+`9pnet_virtio` and `9p`). One request queue of 128 entries.
+
+| Bit | Feature |
+|---|---|
+| 0 | `VIRTIO_9P_MOUNT_TAG` |
+
+| Offset | Size | Configuration |
+|---|---|---|
+| 0 | 2 | Tag length |
+| 2 | *n* | Tag (device option "Mount tag", default `host`, at most 64 bytes) |
+
+- `msize` up to 512 KB. Messages: version, attach, walk, clunk, remove,
+  flush, lopen, lcreate, read, write, readdir, getattr, setattr, statfs,
+  symlink, mknod (regular files and FIFOs only), mkdir, readlink, link,
+  rename, renameat, unlinkat, fsync, lock and getlock (always granted:
+  locks are the guest's own business). Auth, xattrwalk and xattrcreate get
+  `EOPNOTSUPP`.
+- Files are reached as the user running 86Box (QEMU's
+  `security_model=none`): owners and permissions are the host's, and
+  ownership changes are accepted and ignored. With "Read-only", writes get
+  `EROFS`.
+- The guest can't leave the folder: every path is resolved one component at
+  a time from the folder with `openat(O_NOFOLLOW)`, `..` and names with `/`
+  are refused, and symbolic links are only read, never followed; the guest
+  resolves them itself, inside its own name space.
+
+## File system (type 26)
+
+`src/device/virtio_fs.c`, with the same host folder code. **VirtIO-FS**:
+FUSE requests over virtqueues; Linux 5.4 and later mounts it with `mount -t
+virtiofs <tag> <dir>`. Queue 0 is the high priority queue (FORGET,
+INTERRUPT), queue 1 the one request queue.
+
+| Offset | Size | Configuration |
+|---|---|---|
+| 0 | 36 | Tag (device option "Mount tag", default `host`), NUL-padded |
+| 36 | 4 | `num_request_queues`: 1 |
+| 40 | 4 | `notify_buf_size`: 0 (notifications aren't offered) |
+
+- FUSE 7.31: INIT (with `ASYNC_READ`, `BIG_WRITES` and `MAX_PAGES`: 256 KB
+  per request), DESTROY, LOOKUP, FORGET, BATCH_FORGET, GETATTR, SETATTR,
+  READLINK, SYMLINK, MKNOD, MKDIR, UNLINK, RMDIR, RENAME, RENAME2 (no
+  flags), LINK, OPEN, CREATE, READ, WRITE, STATFS, RELEASE, FLUSH, FSYNC,
+  OPENDIR, READDIR, RELEASEDIR, FSYNCDIR, SYNCFS. The others (extended
+  attributes, locks, ACCESS, IOCTL, POLL, FALLOCATE, LSEEK...) get
+  `ENOSYS`, after which the guest's kernel does without them.
+- No DAX window. Nodes are kept by path, as libfuse's high-level API does:
+  two hard links to one file are two nodes for the guest. Attributes and
+  entries are valid for one second, since the host can change the folder.
+- Ownership, read-only and confinement as for 9P.
+
+## Socket (type 19)
+
+`src/device/virtio_vsock.c`. Stream sockets (`AF_VSOCK`) between the guest
+(CID from the device option, default 3) and programs on the host (CID 2),
+over UNIX domain sockets, as Firecracker does:
+
+- A guest program connecting to CID 2, port *P* is connected to the host
+  socket `<path>_<P>`, which a host program listens on; without one, the
+  guest gets `ECONNRESET`.
+- A host program connecting to `<path>` (86Box listens there) writes
+  `CONNECT <P>\n` to reach the guest's port *P*; 86Box answers `OK <local
+  port>\n` once the guest accepted, and closes the connection if it
+  refused.
+
+Queue 0 receives, queue 1 transmits, queue 2 is the event queue (no events
+are sent). The configuration is the 64-bit `guest_cid`. The host sockets are
+polled every millisecond of emulated time. Flow control is the
+specification's credit scheme, 64 KB per connection; half-closes go both
+ways (`SHUTDOWN` with the send flag when the host program shuts down its
+writing side, `shutdown(SHUT_WR)` on the host socket when the guest does).
+UNIX socket paths are limited to about 100 bytes; a relative path is
+relative to the directory 86Box was started in.
+
 ## Boot ROM
 
 The block and SCSI devices have a PCI expansion ROM (device option "Boot ROM
 (INT 13h)", on by default) that gives the BIOS INT 13h hard disks on them, so
 an operating system can boot from them and use them through the BIOS before
-(or without) a driver of its own. Source: `src/device/virtio_rom/` (NASM);
-`mkrom.py` (or `make virtio_roms`) rebuilds `src/device/virtio_roms.c`, which
-is kept in the tree so that building 86Box doesn't need NASM.
+(or without) a driver of its own. Like every ROM 86Box uses, the images
+are in the roms repository, as `roms/hdd/virtio/virtio_blk.bin` and
+`virtio_scsi.bin`; without them the devices work, without a boot ROM (the
+log says so). Source: `src/device/virtio_rom/` (NASM); `mkrom.py <roms
+directory>` (or `make virtio_roms`, into the build directory) builds them.
 
 - **Standard option ROM**: PCI data structure, and a PnP expansion header
   whose Boot Connection Vector installs the drives (BIOS Boot
   Specification 1.01), so a BBS BIOS lists them in its hard disk boot order.
   A BIOS that passes no `$PnP` structure to the initialisation entry gets
   the drives installed right there.
-- **Drives**: one for the block device; one per SCSI hard disk with 512-byte
+- **Drives**: one per VirtIO block disk (each function has its ROM); one per SCSI hard disk with 512-byte
   sectors (LUN 0, at most four) for the SCSI adapter. Each takes the next
   number from the BIOS data area's hard disk count (40:75h). The ROMs print
   their drives during POST.
