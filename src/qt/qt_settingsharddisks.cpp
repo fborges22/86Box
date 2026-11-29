@@ -355,6 +355,9 @@ SettingsHarddisks::on_comboBoxBus_currentIndexChanged(int index)
         case HDD_BUS_ESDI:
             chanIdx = (Harddrives::busTrackClass->next_free_esdi_channel());
             break;
+        case HDD_BUS_VIRTIO:
+            chanIdx = (Harddrives::busTrackClass->next_free_virtio_channel());
+            break;
         case HDD_BUS_ATAPI:
         case HDD_BUS_IDE:
             chanIdx = (Harddrives::busTrackClass->next_free_ide_channel());

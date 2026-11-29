@@ -69,6 +69,14 @@ private slots:
 
     void on_checkBoxVirtIOConsole_stateChanged(int arg1);
     void on_pushButtonConfigureVirtIOConsole_clicked();
+    void on_checkBoxVirtIOBalloon_stateChanged(int arg1);
+    void on_pushButtonConfigureVirtIOBalloon_clicked();
+    void on_checkBoxVirtIO9P_stateChanged(int arg1);
+    void on_pushButtonConfigureVirtIO9P_clicked();
+    void on_checkBoxVirtIOFS_stateChanged(int arg1);
+    void on_pushButtonConfigureVirtIOFS_clicked();
+    void on_checkBoxVirtIOVsock_stateChanged(int arg1);
+    void on_pushButtonConfigureVirtIOVsock_clicked();
 
 private:
     Ui::SettingsOtherPeripherals *ui;
@@ -81,6 +89,7 @@ private:
     int                           unittester_cfg_changed     = 0;
     int                           novell_keycard_cfg_changed = 0;
     int                           virtio_console_cfg_changed = 0;
+    int                           virtio_extra_cfg_changed   = 0;
     int                           softpower_cfg_changed      = 0;
     bool                          softpower_card_enabled     = false;
 

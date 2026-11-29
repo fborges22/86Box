@@ -191,6 +191,10 @@ int      postcard_enabled                       = 0;              /* (C) enable 
 int      unittester_enabled                     = 0;              /* (C) enable unit tester device */
 int      virtio_rng_enabled                     = 0;              /* (C) enable VirtIO RNG */
 int      virtio_console_enabled                 = 0;              /* (C) enable VirtIO console */
+int      virtio_balloon_enabled                 = 0;              /* (C) enable VirtIO balloon */
+int      virtio_9p_enabled                      = 0;              /* (C) enable VirtIO 9P shared folder */
+int      virtio_fs_enabled                      = 0;              /* (C) enable VirtIO-FS shared folder */
+int      virtio_vsock_enabled                   = 0;              /* (C) enable VirtIO socket */
 int      softpower_enabled                      = 0;              /* (C) enable PC Convertible-style soft power card */
 int      gameport_type[GAMEPORT_MAX]            = { 0, 0 };       /* (C) enable gameports */
 int      mcamem_type[MCAMEM_MAX]                = { 0, 0, 0, 0 }; /* (C) enable MCA mem cards */
@@ -2134,6 +2138,16 @@ pc_reset_hard_init(void)
             device_add(&virtio_rng_device);
         if (virtio_console_enabled)
             device_add(&virtio_console_device);
+        if (virtio_balloon_enabled)
+            device_add(&virtio_balloon_device);
+#ifdef VIRTIO_HOST_POSIX
+        if (virtio_9p_enabled)
+            device_add(&virtio_9p_device);
+        if (virtio_fs_enabled)
+            device_add(&virtio_fs_device);
+        if (virtio_vsock_enabled)
+            device_add(&virtio_vsock_device);
+#endif
     }
 
     if (IS_ARCH(machine, MACHINE_BUS_PCI) ||

@@ -42,6 +42,7 @@ SettingsBusTracking::SettingsBusTracking()
     mfm_tracking  = 0x0000000000000000ULL;
     esdi_tracking = 0x0000000000000000ULL;
     xta_tracking  = 0x0000000000000000ULL;
+    virtio_tracking = 0x0000000000000000ULL;
 
     for (uint8_t i = 0; i < 4; i++)
         ide_tracking[i] = 0x0000000000000000ULL;
@@ -115,6 +116,21 @@ SettingsBusTracking::next_free_esdi_channel()
 
         if (!(esdi_tracking & mask)) {
             ret = (uint8_t) i;
+            break;
+        }
+    }
+
+    return ret;
+}
+
+uint8_t
+SettingsBusTracking::next_free_virtio_channel()
+{
+    uint8_t ret = CHANNEL_NONE;
+
+    for (uint8_t i = 0; i < HDD_VIRTIO_MAX; i++) {
+        if (!(virtio_tracking & (0xffULL << (i << 3)))) {
+            ret = i;
             break;
         }
     }
@@ -362,6 +378,12 @@ SettingsBusTracking::busChannelsInUse(const int bus)
                     channelsInUse.append(i);
             }
             break;
+        case HDD_BUS_VIRTIO:
+            for (uint8_t i = 0; i < HDD_VIRTIO_MAX; i++) {
+                if (virtio_tracking & (0xffULL << (i << 3)))
+                    channelsInUse.append(i);
+            }
+            break;
         case HDD_BUS_IDE:
             for (uint8_t i = 0; i < 32; i++) {
                 element = ((i << 3) >> 6);
@@ -467,6 +489,15 @@ SettingsBusTracking::device_track(int set, uint8_t dev_type, int bus, int channe
                 xta_tracking |= mask;
             else
                 xta_tracking &= ~mask;
+            break;
+
+        case HDD_BUS_VIRTIO:
+            mask = ((uint64_t) dev_type) << ((uint64_t) ((channel << 3) & 0x3f));
+
+            if (set)
+                virtio_tracking |= mask;
+            else
+                virtio_tracking &= ~mask;
             break;
 
         case HDD_BUS_IDE:

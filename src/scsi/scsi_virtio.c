@@ -354,7 +354,7 @@ virtio_scsi_init(const device_t *info)
     virtio_add_queue(&dev->vdev, VIRTIO_SCSI_REQQ, VIRTIO_SCSI_QSIZE);
 
     virtio_scsi_update_config(dev);
-    virtio_pci_set_rom(&dev->vdev, virtio_scsi_rom, virtio_scsi_rom_size, device_get_config_int("bios"));
+    virtio_pci_set_rom(&dev->vdev, VIRTIO_SCSI_ROM_PATH, device_get_config_int("bios"));
     virtio_pci_init(&dev->vdev, PCI_ADD_NORMAL, 1);
 
     scsi_bus_set_speed(dev->bus, 320000000.0);

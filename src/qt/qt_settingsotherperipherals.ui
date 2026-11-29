@@ -239,6 +239,130 @@
             </item>
            </layout>
           </item>
+          <item row="7">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtIOBalloon">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtIOBalloon">
+              <property name="text">
+               <string>VirtIO Balloon</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacerVirtIOBalloon">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="pushButtonConfigureVirtIOBalloon">
+              <property name="text">
+               <string>Configure</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="8">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtIO9P">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtIO9P">
+              <property name="text">
+               <string>VirtIO 9P Shared Folder</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacerVirtIO9P">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="pushButtonConfigureVirtIO9P">
+              <property name="text">
+               <string>Configure</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="9">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtIOFS">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtIOFS">
+              <property name="text">
+               <string>VirtIO-FS Shared Folder</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacerVirtIOFS">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="pushButtonConfigureVirtIOFS">
+              <property name="text">
+               <string>Configure</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="10">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtIOVsock">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtIOVsock">
+              <property name="text">
+               <string>VirtIO Socket</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacerVirtIOVsock">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="pushButtonConfigureVirtIOVsock">
+              <property name="text">
+               <string>Configure</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
 
          </layout>
         </widget>

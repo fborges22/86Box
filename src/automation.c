@@ -90,6 +90,7 @@ typedef int sock_t;
 #include <86box/serial.h>
 #include <86box/automation.h>
 #include <86box/runctl.h>
+#include <86box/virtio.h>
 #include <zstd.h>
 #ifdef USE_GDBSTUB
 #    include <86box/gdbstub.h>
@@ -265,7 +266,8 @@ typedef struct {
     uint32_t control; /* DTR, RTS and break, as the guest sets them */
 } serial_port_state_t;
 
-static serial_port_state_t *serial_ports[SERIAL_MAX];
+/* COM1 to COMn, then the VirtIO console (port AUTOMATION_VIRTIO_CONSOLE_PORT). */
+static serial_port_state_t *serial_ports[AUTOMATION_SERIAL_PORTS];
 static int                  wait_port;
 static uint64_t             wait_scan;  /* where the next search starts */
 static uint64_t             wait_found; /* where the text was found */
@@ -549,7 +551,7 @@ cmd_text(void)
 static serial_port_state_t *
 serial_state(int port)
 {
-    return ((port >= 1) && (port <= SERIAL_MAX)) ? serial_ports[port - 1] : NULL;
+    return ((port >= 1) && (port <= AUTOMATION_SERIAL_PORTS)) ? serial_ports[port - 1] : NULL;
 }
 
 void
@@ -557,7 +559,7 @@ automation_serial_attach(int port, int attached)
 {
     serial_port_state_t *s;
 
-    if ((port < 1) || (port > SERIAL_MAX))
+    if ((port < 1) || (port > AUTOMATION_SERIAL_PORTS))
         return;
     s = serial_ports[port - 1];
     if (!s) {
@@ -2798,6 +2800,33 @@ handle_request(char *line)
             }
         } else
             respond_error("usage: usb ports | usb plug <port> <path> | usb unplug <port>");
+    } else if (!strcmp(argv[0], "balloon") && (argc <= 2)) {
+        /* balloon [<MB>]: the VirtIO balloon; with a size, set its target. */
+        virtio_balloon_info_t bi;
+
+        if ((argc == 2) && !virtio_balloon_set_target((uint32_t) strtoul(argv[1], NULL, 0) * 256))
+            respond_error("no VirtIO balloon");
+        else if (!virtio_balloon_query(&bi))
+            respond_error("no VirtIO balloon");
+        else {
+            static const char *const names[] = {
+                "swap_in", "swap_out", "major_faults", "minor_faults", "free_memory",
+                "total_memory", "available_memory", "disk_caches", "hugetlb_allocations",
+                "hugetlb_failures", "oom_kills", "alloc_stalls", "async_scans",
+                "direct_scans", "async_reclaims", "direct_reclaims"
+            };
+
+            resp.len = 0;
+            sb_printf(&resp, "{\"ok\":true,\"target_mb\":%u,\"actual_mb\":%u,\"inflated_mb\":%u,\"driver\":%s,\"stats_reports\":%u,\"stats\":{",
+                      bi.target / 256, bi.actual / 256, bi.inflated / 256, bi.driver ? "true" : "false", bi.stats_count);
+            for (int i = 0, first = 1; i < VIRTIO_BALLOON_S_NR; i++) {
+                if (bi.stats_valid & (1u << i)) {
+                    sb_printf(&resp, "%s\"%s\":%llu", first ? "" : ",", names[i], (unsigned long long) bi.stats[i]);
+                    first = 0;
+                }
+            }
+            sb_printf(&resp, "},\"ms\":%llu}", (unsigned long long) emu_ms);
+        }
     } else if (!strcmp(argv[0], "reset") && (argc == 2) && !strcmp(argv[1], "hard")) {
         pc_reset_hard();
         respond_ok_time();

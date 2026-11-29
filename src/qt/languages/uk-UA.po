@@ -4820,3 +4820,84 @@ msgstr ""
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
 msgstr ""
+
+msgid "VirtIO RNG"
+msgstr ""
+
+msgid "VirtIO Console"
+msgstr ""
+
+msgid "Boot ROM (INT 13h)"
+msgstr ""
+
+msgid "Output file (empty: the log)"
+msgstr ""
+
+msgid "Host connection"
+msgstr ""
+
+msgid "None (output to the file or the log)"
+msgstr ""
+
+msgid "Virtual console"
+msgstr ""
+
+msgid "Named pipe"
+msgstr ""
+
+msgid "Host serial port"
+msgstr ""
+
+msgid "Automation socket"
+msgstr ""
+
+msgid "Pipe or host serial port path"
+msgstr ""
+
+msgid "3D acceleration (virglrenderer)"
+msgstr ""
+
+msgid "Preferred width"
+msgstr ""
+
+msgid "Preferred height"
+msgstr ""
+
+msgid "Add a VirtIO keyboard"
+msgstr ""
+
+msgid "VirtualBox"
+msgstr ""
+
+msgid "VirtIO Balloon"
+msgstr ""
+
+msgid "VirtIO 9P Shared Folder"
+msgstr ""
+
+msgid "VirtIO-FS Shared Folder"
+msgstr ""
+
+msgid "VirtIO Socket"
+msgstr ""
+
+msgid "Balloon size at start (MB)"
+msgstr ""
+
+msgid "Memory statistics interval (s, 0: off)"
+msgstr ""
+
+msgid "Shared folder"
+msgstr ""
+
+msgid "Mount tag"
+msgstr ""
+
+msgid "Read-only"
+msgstr ""
+
+msgid "Host socket path"
+msgstr ""
+
+msgid "Guest CID"
+msgstr ""

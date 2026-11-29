@@ -140,6 +140,7 @@ extern int             hdc_available(int hdc);
 #ifdef EMU_DEVICE_H
 extern int             hdc_plan(bus_owner_t *owner, int bus, int mach, const int hdc[]);
 #endif
+extern int             hdc_has_bus(int bus);
 
 extern void            ps1_hdc_handler(void *priv, int set);
 

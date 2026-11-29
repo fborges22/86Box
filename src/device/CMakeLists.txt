@@ -44,9 +44,13 @@ add_library(dev OBJECT
     isarom.c
     isartc.c
     virtio_pci.c
-    virtio_roms.c
     virtio_input.c
     virtio_misc.c
+    virtio_balloon.c
+    virtio_hostfs.c
+    virtio_9p.c
+    virtio_fs.c
+    virtio_vsock.c
     isapnp.c
     kbc_3270pc.c
     kbc_at.c
@@ -154,12 +158,13 @@ endif()
 
 target_sources(dev PRIVATE mouse_wacom_tablet.c)
 
-# Regenerate virtio_roms.c from the ROM source: `make virtio_roms` (needs NASM).
+# Build the VirtIO boot ROMs into roms/hdd/virtio of the build directory:
+# `make virtio_roms` (needs NASM). The images are in the roms repository.
 find_program(NASM_EXECUTABLE nasm)
 find_package(Python3 COMPONENTS Interpreter)
 if(NASM_EXECUTABLE AND Python3_Interpreter_FOUND)
     add_custom_target(virtio_roms
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/virtio_rom/mkrom.py
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/virtio_rom/mkrom.py ${CMAKE_BINARY_DIR}/roms
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         COMMENT "Building the VirtIO boot ROMs"
         VERBATIM)

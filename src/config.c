@@ -1897,6 +1897,7 @@ load_hard_disks(void)
 
             case HDD_BUS_SCSI:
             case HDD_BUS_ATAPI:
+            case HDD_BUS_VIRTIO:
                 max_spt    = 255;
                 max_hpc    = 255;
                 max_tracks = 266305;
@@ -1950,6 +1951,15 @@ load_hard_disks(void)
         if (hdd[c].bus_type == HDD_BUS_ESDI)
             hdd[c].esdi_channel = !!ini_section_get_int(cat, temp, c & 1);
         else
+            ini_section_delete_var(cat, temp);
+
+        /* VirtIO */
+        sprintf(temp, "hdd_%02i_virtio_channel", c + 1);
+        if (hdd[c].bus_type == HDD_BUS_VIRTIO) {
+            hdd[c].virtio_channel = ini_section_get_int(cat, temp, c);
+            if (hdd[c].virtio_channel >= HDD_VIRTIO_MAX)
+                hdd[c].virtio_channel = HDD_VIRTIO_MAX - 1;
+        } else
             ini_section_delete_var(cat, temp);
 
         /* IDE */
@@ -2054,6 +2064,9 @@ load_hard_disks(void)
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_esdi_channel", c + 1);
+            ini_section_delete_var(cat, temp);
+
+            sprintf(temp, "hdd_%02i_virtio_channel", c + 1);
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_ide_channel", c + 1);
@@ -2959,6 +2972,10 @@ load_other_peripherals(void)
     novell_keycard_enabled = !!ini_section_get_int(cat, "novell_keycard_enabled", 0);
     virtio_rng_enabled     = !!ini_section_get_int(cat, "virtio_rng_enabled", 0);
     virtio_console_enabled = !!ini_section_get_int(cat, "virtio_console_enabled", 0);
+    virtio_balloon_enabled = !!ini_section_get_int(cat, "virtio_balloon_enabled", 0);
+    virtio_9p_enabled      = !!ini_section_get_int(cat, "virtio_9p_enabled", 0);
+    virtio_fs_enabled      = !!ini_section_get_int(cat, "virtio_fs_enabled", 0);
+    virtio_vsock_enabled   = !!ini_section_get_int(cat, "virtio_vsock_enabled", 0);
     softpower_enabled      = !!ini_section_get_int(cat, "softpower_enabled", 0);
 
     if (!bugger_enabled)
@@ -3314,6 +3331,10 @@ config_load(void)
         isartc_type       = 0;
         virtio_rng_enabled     = 0;
         virtio_console_enabled = 0;
+        virtio_balloon_enabled = 0;
+        virtio_9p_enabled      = 0;
+        virtio_fs_enabled      = 0;
+        virtio_vsock_enabled   = 0;
         for (i = 0; i < ISAROM_MAX; i++)
             isarom_type[i] = 0;
         for (i = 0; i < ISAMEM_MAX; i++)
@@ -4710,6 +4731,26 @@ save_other_peripherals(void)
     else
         ini_section_set_int(cat, "virtio_console_enabled", virtio_console_enabled);
 
+    if (virtio_balloon_enabled == 0)
+        ini_section_delete_var(cat, "virtio_balloon_enabled");
+    else
+        ini_section_set_int(cat, "virtio_balloon_enabled", virtio_balloon_enabled);
+
+    if (virtio_9p_enabled == 0)
+        ini_section_delete_var(cat, "virtio_9p_enabled");
+    else
+        ini_section_set_int(cat, "virtio_9p_enabled", virtio_9p_enabled);
+
+    if (virtio_fs_enabled == 0)
+        ini_section_delete_var(cat, "virtio_fs_enabled");
+    else
+        ini_section_set_int(cat, "virtio_fs_enabled", virtio_fs_enabled);
+
+    if (virtio_vsock_enabled == 0)
+        ini_section_delete_var(cat, "virtio_vsock_enabled");
+    else
+        ini_section_set_int(cat, "virtio_vsock_enabled", virtio_vsock_enabled);
+
     if (softpower_enabled == 0)
         ini_section_delete_var(cat, "softpower_enabled");
     else
@@ -4938,6 +4979,12 @@ save_hard_disks(void)
         sprintf(temp, "hdd_%02i_esdi_channel", c + 1);
         if (hdd_is_valid(c) && (hdd[c].bus_type == HDD_BUS_ESDI))
             ini_section_set_int(cat, temp, hdd[c].esdi_channel);
+        else
+            ini_section_delete_var(cat, temp);
+
+        sprintf(temp, "hdd_%02i_virtio_channel", c + 1);
+        if (hdd_is_valid(c) && (hdd[c].bus_type == HDD_BUS_VIRTIO))
+            ini_section_set_int(cat, temp, hdd[c].virtio_channel);
         else
             ini_section_delete_var(cat, temp);
 

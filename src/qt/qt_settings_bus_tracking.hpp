@@ -39,6 +39,7 @@ public:
     uint8_t next_free_mke_channel();
     uint8_t next_free_mfm_channel();
     uint8_t next_free_esdi_channel();
+    uint8_t next_free_virtio_channel();
     uint8_t next_free_xta_channel();
     uint8_t next_free_ide_channel();
     uint8_t next_free_scsi_id();
@@ -67,6 +68,8 @@ private:
     uint64_t esdi_tracking { 0 };
     /* 1 channel, 2 devices per channel, 8 bits per device = 16 bits. */
     uint64_t xta_tracking { 0 };
+    /* HDD_VIRTIO_MAX disks, 8 bits per disk. */
+    uint64_t virtio_tracking { 0 };
     /* 16 channels (prepatation for that weird IDE card), 2 devices per channel, 8 bits per device = 256 bits. */
     uint64_t ide_tracking[4] { 0, 0, 0, 0 };
     /* 9 buses (rounded upwards to 16for future-proofing), 16 devices per bus,

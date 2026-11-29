@@ -48,6 +48,10 @@ extern void automation_audio(int src, const void *buf, int size, int is_float);
 /* For COM ports with the "automation" backend (char_automation.c), on the
    CPU thread; port is 1 for COM1. The buffers outlive the backend, which a
    hard reset closes and opens again. */
+/* Serial ports 1 to SERIAL_MAX are COM1 to COMn; the next one is the VirtIO
+   console's port when its backend is the automation socket. */
+#define AUTOMATION_VIRTIO_CONSOLE_PORT (SERIAL_MAX + 1)
+#define AUTOMATION_SERIAL_PORTS        (SERIAL_MAX + 1)
 extern void     automation_serial_attach(int port, int attached);
 extern void     automation_serial_out(int port, uint8_t val);
 /* byte_us: the time one character takes on the guest's line (0: not paced). */

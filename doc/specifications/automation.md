@@ -119,6 +119,7 @@ startup), `frames` (frames rendered) and `held`.
 | `media put <name> <bytes>`, then the bytes | Receive a file from the client, for a client on another machine: the line is followed on the connection by exactly `<bytes>` raw bytes, saved as `automation-media/<name>` in the VM directory (created if needed), replacing a file of that name once all of it has arrived. `<name>` must stay in that folder: no `/`, `\` or `:`, and not `.` or `..`; any other name the OS refuses gets its error. Reply has `path`, to use with `fdd load` or `cd load`, and `bytes`. The machine runs on (or stays held) while the bytes arrive. If the name is bad or the file can't be written, the bytes are still read, and the reply is an error with the OS's reason; if `<bytes>` isn't a number, the connection is closed, since what follows can't be told from the next request. See [Media from a client](#media-from-a-client). |
 | `media remove <name>` | Delete a file received with `media put`. |
 | `log [<from> [<max>]]` | What 86Box has written to its log, from position `from` (bytes logged since startup; default 0) on, at most `max` bytes (default and limit 65536), as `text`: the last 64 KB are kept. With `from`, `next` (the `from` for the next read), `pos` (bytes logged so far) and `lost` (bytes asked for that were no longer kept). Includes warnings, which 86Box logs instead of showing them (see [Warnings](#warnings)); a release build logs little else. |
+| `balloon [<MB>]` | The VirtIO memory balloon ([virtio.md](virtio.md#balloon-type-5)): with a size, set its target (the guest is asked to give up that much memory). Reply has `target_mb`, `actual_mb` (what the driver says it gave), `inflated_mb` (pages handed over), `driver` (the driver is up), `stats_reports`, and `stats`: the guest's memory statistics it reported last (`free_memory`, `total_memory`, `available_memory` in bytes, `swap_in`, `major_faults`...). Fails without a balloon. |
 | `reset hard` / `reset cad` | Hard reset, or send Ctrl+Alt+Del. |
 | `quit soft` | Press the machine's power button, like the GUI "ACPI shutdown" / "Suspend" action; a hard power-off on machines without one. Machine must not be held. |
 | `quit` | Power off and exit 86Box. |
@@ -197,6 +198,11 @@ lines with `serial lines`. Everything happens on the emulated clock:
 - **Resets:** the buffers belong to the socket, not the port, so a hard
   reset, which closes and reopens serial devices, loses nothing.
   Positions run on across it.
+- **The VirtIO console** is port 9 when its "Host connection" is the
+  automation socket (`[VirtIO Console]` `backend = 4`; see
+  [virtio.md](virtio.md#console-type-3)): the same requests work with
+  port 9. It has no line rate, so input reaches the guest as fast as the
+  driver gives receive buffers.
 
 A held run is repeatable here as elsewhere: the same input at the same
 emulated times gives the same bytes at the same positions and `last_ms`.

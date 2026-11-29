@@ -1024,6 +1024,7 @@ MachineStatus::refresh(QStatusBar *sbar)
     int c_ide   = hdd_count(HDD_BUS_IDE);
     int c_atapi = hdd_count(HDD_BUS_ATAPI);
     int c_scsi  = hdd_count(HDD_BUS_SCSI);
+    int c_virtio = hdd_count(HDD_BUS_VIRTIO);
 
     sbar->removeWidget(d->cassette.label.get());
     for (int i = 0; i < 2; ++i) {
@@ -1404,6 +1405,22 @@ MachineStatus::refresh(QStatusBar *sbar)
         }
         d->hdds[HDD_BUS_SCSI].label->setToolTip(tooltip);
         sbar->addWidget(d->hdds[HDD_BUS_SCSI].label.get());
+    }
+    if ((c_virtio > 0) && hdc_has_bus(HDD_BUS_VIRTIO)) {
+        d->hdds[HDD_SB_VIRTIO].label = std::make_unique<QLabel>();
+        d->hdds[HDD_SB_VIRTIO].setActive(false);
+        d->hdds[HDD_SB_VIRTIO].setWriteActive(false);
+        d->hdds[HDD_SB_VIRTIO].refresh();
+        d->hdds[HDD_SB_VIRTIO].label->setToolTip(tr("Hard disk (%1)").arg("VirtIO"));
+        auto tooltip = d->hdds[HDD_SB_VIRTIO].label->toolTip();
+        tooltip.append("\n");
+        for (int i = 0; i < HDD_NUM; i++) {
+            if (hdd[i].bus_type == HDD_BUS_VIRTIO && hdd[i].fn[0] != 0) {
+                tooltip.append(QString("\n%5: %1 (C:H:S = %2:%3:%4, %6 %7)").arg(QString::fromUtf8(hdd[i].fn), QString::number(hdd[i].tracks), QString::number(hdd[i].hpc), QString::number(hdd[i].spt), QString::number(hdd[i].virtio_channel), QString::number((((qulonglong) hdd[i].hpc * (qulonglong) hdd[i].spt * (qulonglong) hdd[i].tracks) * 512ull) / 1048576ull), tr("MB")));
+            }
+        }
+        d->hdds[HDD_SB_VIRTIO].label->setToolTip(tooltip);
+        sbar->addWidget(d->hdds[HDD_SB_VIRTIO].label.get());
     }
 
     for (int i = 0; i < board_led_count(); i++) {
