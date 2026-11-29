@@ -243,7 +243,15 @@ activity as "Hard disk (VirtIO)".
 | Bit | Feature |
 |---|---|
 | 0 | `VIRTIO_CONSOLE_F_SIZE` (80 × 25) |
+| 1 | `VIRTIO_CONSOLE_F_MULTIPORT` (one port) |
 | 2 | `VIRTIO_CONSOLE_F_EMERG_WRITE` |
+
+With `MULTIPORT` (the Windows vioserial driver needs it to create its
+port; Linux takes it too), queues 2 and 3 carry control messages: when the
+driver sends `DEVICE_READY`, the device announces port 0 (`PORT_ADD`); on
+its `PORT_READY`, the device marks it the console port (Linux: `hvc0`),
+names it `org.86box.console` and opens it from the host's side. Without
+`MULTIPORT`, port 0 is used directly, as before.
 
 | Offset | Size | Configuration |
 |---|---|---|
@@ -582,7 +590,8 @@ directory>` (or `make virtio_roms`, into the build directory) builds them.
   NT-compatible system that loads them: NetKVM (network: DHCP and ping),
   viostor (block: the disk, a FAT volume read and written, a 1.8 MB copy
   identical on the host), Balloon (inflates and deflates on request) and
-  vioserial (installs and starts). ReactOS's scsiport asserts on a
+  vioserial (a test program opening the port through its device
+  interface wrote to the host and read the host's reply). ReactOS's scsiport asserts on a
   PnP-installed miniport such as viostor (`IsLegacyDriver`, scsiport.c);
   past that, with its debug boot, the driver works. A real Windows XP
   install with the same drivers is still to be tried.

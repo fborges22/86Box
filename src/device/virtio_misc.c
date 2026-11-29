@@ -138,7 +138,24 @@ const device_t virtio_rng_device = {
  * ------------------------------------------------------------------------- */
 
 #define VIRTIO_CONSOLE_F_SIZE        0
+#define VIRTIO_CONSOLE_F_MULTIPORT   1
 #define VIRTIO_CONSOLE_F_EMERG_WRITE 2
+
+/* Multiport control messages (5.3.6.2): id (le32), event, value (le16). */
+#define CON_DEVICE_READY 0
+#define CON_DEVICE_ADD   1
+#define CON_PORT_READY   3
+#define CON_CONSOLE_PORT 4
+#define CON_PORT_OPEN    6
+#define CON_PORT_NAME    7
+
+#define CON_Q_RX   0 /* port 0 */
+#define CON_Q_TX   1
+#define CON_Q_C_RX 2 /* control, device to driver */
+#define CON_Q_C_TX 3 /* control, driver to device */
+
+#define CON_PORT_NAME_STR "org.86box.console"
+#define CON_CTRL_MAX      8
 
 #define CON_CFG_COLS     0
 #define CON_CFG_ROWS     2
@@ -169,6 +186,13 @@ typedef struct virtio_console_t {
     pc_timer_t     timer;
     char           line[256];
     int            line_len;
+    /* Multiport: control messages waiting for driver buffers. */
+    struct {
+        uint16_t event;
+        uint16_t value;
+    }              ctrl[CON_CTRL_MAX];
+    int            ctrl_count;
+    int            guest_open; /* the guest has the port open (multiport) */
     uint8_t        buf[4096];
 } virtio_console_t;
 
@@ -259,11 +283,104 @@ console_timer(void *priv)
     timer_on_auto(&dev->timer, CON_POLL_US);
 }
 
+/* Multiport control (only when the driver took VIRTIO_CONSOLE_F_MULTIPORT):
+   one port, port 0, announced when the driver says it is ready, named,
+   opened on the host's side, and marked as the console port, so that
+   Linux makes it hvc0 as without multiport; the Windows driver needs
+   multiport to create its port at all. */
+static void
+console_ctrl_queue(virtio_console_t *dev, uint16_t event, uint16_t value)
+{
+    if (dev->ctrl_count < CON_CTRL_MAX) {
+        dev->ctrl[dev->ctrl_count].event = event;
+        dev->ctrl[dev->ctrl_count].value = value;
+        dev->ctrl_count++;
+    }
+}
+
+static void
+console_ctrl_send(virtio_console_t *dev)
+{
+    virtio_dev_t *vdev = &dev->vdev;
+    int           sent = 0;
+
+    while (dev->ctrl_count && virtio_queue_pop(vdev, CON_Q_C_RX, dev->elem)) {
+        uint8_t  m[8 + sizeof(CON_PORT_NAME_STR)];
+        uint32_t len = 8;
+        uint16_t ev  = dev->ctrl[0].event;
+        uint16_t val = dev->ctrl[0].value;
+
+        memset(m, 0, sizeof(m));
+        m[4] = ev & 0xff;
+        m[5] = ev >> 8;
+        m[6] = val & 0xff;
+        m[7] = val >> 8;
+        if (ev == CON_PORT_NAME) {
+            /* The name follows the header, NUL-terminated. */
+            memcpy(m + 8, CON_PORT_NAME_STR, sizeof(CON_PORT_NAME_STR));
+            len += sizeof(CON_PORT_NAME_STR);
+        }
+
+        virtio_queue_push(vdev, CON_Q_C_RX, dev->elem, virtio_elem_write(dev->elem, 0, m, len));
+        memmove(&dev->ctrl[0], &dev->ctrl[1], (dev->ctrl_count - 1) * sizeof(dev->ctrl[0]));
+        dev->ctrl_count--;
+        sent++;
+    }
+
+    if (sent)
+        virtio_queue_notify(vdev, CON_Q_C_RX);
+}
+
+static void
+console_ctrl_in(virtio_console_t *dev)
+{
+    virtio_dev_t *vdev = &dev->vdev;
+    int           done = 0;
+
+    while (virtio_queue_pop(vdev, CON_Q_C_TX, dev->elem)) {
+        uint8_t  m[8];
+        uint32_t id;
+        uint16_t ev;
+        uint16_t val;
+
+        if (virtio_elem_read(dev->elem, 0, m, 8) == 8) {
+            id  = m[0] | (m[1] << 8) | (m[2] << 16) | ((uint32_t) m[3] << 24);
+            ev  = m[4] | (m[5] << 8);
+            val = m[6] | (m[7] << 8);
+
+            if ((ev == CON_DEVICE_READY) && val)
+                console_ctrl_queue(dev, CON_DEVICE_ADD, 0);
+            else if ((ev == CON_PORT_READY) && (id == 0) && val) {
+                console_ctrl_queue(dev, CON_CONSOLE_PORT, 1);
+                console_ctrl_queue(dev, CON_PORT_NAME, 1);
+                console_ctrl_queue(dev, CON_PORT_OPEN, 1); /* the host is there */
+            } else if ((ev == CON_PORT_OPEN) && (id == 0))
+                dev->guest_open = !!val;
+        }
+
+        virtio_queue_push(vdev, CON_Q_C_TX, dev->elem, 0);
+        done++;
+    }
+
+    if (done)
+        virtio_queue_notify(vdev, CON_Q_C_TX);
+    console_ctrl_send(dev);
+}
+
 static void
 virtio_console_queue_notify(virtio_dev_t *vdev, int q)
 {
     virtio_console_t *dev  = (virtio_console_t *) vdev->priv;
     int               done = 0;
+
+    if (q == CON_Q_C_TX) {
+        console_ctrl_in(dev);
+        return;
+    }
+    if (q == CON_Q_C_RX) {
+        console_ctrl_send(dev);
+        return;
+    }
 
     if (q == 0) {
         /* New receive buffers: hand over anything waiting right away. */
@@ -307,8 +424,18 @@ virtio_console_config_write(virtio_dev_t *vdev, uint32_t off, UNUSED(int len))
     }
 }
 
+static void
+virtio_console_dev_reset(virtio_dev_t *vdev)
+{
+    virtio_console_t *dev = (virtio_console_t *) vdev->priv;
+
+    dev->ctrl_count = 0;
+    dev->guest_open = 0;
+}
+
 static const virtio_ops_t virtio_console_ops = {
     .queue_notify = virtio_console_queue_notify,
+    .reset        = virtio_console_dev_reset,
     .config_write = virtio_console_config_write
 };
 
@@ -371,7 +498,8 @@ virtio_console_init(const device_t *info)
     dev->vdev.type          = VIRTIO_ID_CONSOLE;
     dev->vdev.legacy        = 1;
     dev->vdev.class_code    = 0x078000; /* other communications controller */
-    dev->vdev.host_features = VIRTIO_BIT(VIRTIO_CONSOLE_F_SIZE) | VIRTIO_BIT(VIRTIO_CONSOLE_F_EMERG_WRITE);
+    dev->vdev.host_features = VIRTIO_BIT(VIRTIO_CONSOLE_F_SIZE) | VIRTIO_BIT(VIRTIO_CONSOLE_F_MULTIPORT) |
+                              VIRTIO_BIT(VIRTIO_CONSOLE_F_EMERG_WRITE);
     dev->vdev.config        = dev->config;
     dev->vdev.config_len    = CON_CFG_LEN;
     dev->vdev.ops           = &virtio_console_ops;
@@ -381,8 +509,10 @@ virtio_console_init(const device_t *info)
     virtio_config_set16(&dev->vdev, CON_CFG_ROWS, 25);
     virtio_config_set32(&dev->vdev, CON_CFG_MAXPORTS, 1);
 
-    virtio_add_queue(&dev->vdev, 0, 64);
-    virtio_add_queue(&dev->vdev, 1, 64);
+    virtio_add_queue(&dev->vdev, CON_Q_RX, 64);
+    virtio_add_queue(&dev->vdev, CON_Q_TX, 64);
+    virtio_add_queue(&dev->vdev, CON_Q_C_RX, 32);
+    virtio_add_queue(&dev->vdev, CON_Q_C_TX, 32);
     virtio_pci_init(&dev->vdev, PCI_ADD_NORMAL, 1);
 
     if (dev->port.attached) {
