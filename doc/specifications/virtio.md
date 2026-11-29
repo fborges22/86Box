@@ -585,16 +585,14 @@ directory>` (or `make virtio_roms`, into the build directory) builds them.
   `EVENT_IDX`, MSI-X on an APIC board.
 - **NetBSD** 11.1: network, block, SCSI, entropy, balloon, console, 9P
   (9P2000.u).
-- **Windows drivers**: the virtio-win 0.1.141 drivers for Windows XP
-  (the last release with them), run under ReactOS 0.4.16, the
-  NT-compatible system that loads them: NetKVM (network: DHCP and ping),
-  viostor (block: the disk, a FAT volume read and written, a 1.8 MB copy
-  identical on the host), Balloon (inflates and deflates on request) and
-  vioserial (a test program opening the port through its device
-  interface wrote to the host and read the host's reply). ReactOS's scsiport asserts on a
-  PnP-installed miniport such as viostor (`IsLegacyDriver`, scsiport.c);
-  past that, with its debug boot, the driver works. A real Windows XP
-  install with the same drivers is still to be tried.
+- **Windows XP** Professional SP3 with the virtio-win 0.1.141 XP drivers:
+  NetKVM (network: DHCP and ping), viostor (block: a FAT volume read and
+  written, a 1 MB copy identical on the guest and on the host), Balloon
+  (inflates and deflates on request) and vioserial (a test program
+  opening the port through its device interface wrote to the host and
+  read the host's reply). The same drivers also work under ReactOS
+  0.4.16, whose scsiport asserts on a PnP-installed miniport such as
+  viostor (`IsLegacyDriver`, scsiport.c) until ignored in its debug boot.
 - **DOS** through the boot ROM: MS-DOS 6.22 with HIMEM, EMM386 and SMARTDRV
   on Award 6.0 / 4.51, Intel (AMI core) and AMI WinBIOS boards.
 
