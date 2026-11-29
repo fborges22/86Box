@@ -341,6 +341,20 @@
               </property>
              </widget>
             </item>
+          <item row="11">
+           <layout class="QHBoxLayout" name="horizontalLayoutVirtIOMSIX">
+            <item>
+             <widget class="QCheckBox" name="checkBoxVirtIOMSIX">
+              <property name="toolTip">
+               <string>VirtIO devices offer MSI-X. Only boards with an APIC deliver it; the real ones of that era could not.</string>
+              </property>
+              <property name="text">
+               <string>VirtIO MSI-X</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
             <item>
              <spacer name="horizontalSpacerVirtIOVsock">
               <property name="orientation">

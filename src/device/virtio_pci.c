@@ -30,6 +30,7 @@
 #include <86box/pci.h>
 #include <86box/device.h>
 #include <86box/rom.h>
+#include <86box/chipset.h>
 #include <86box/plat_unused.h>
 #include <86box/virtio.h>
 
@@ -58,15 +59,51 @@ virtio_log(const char *fmt, ...)
 #define CAP_NOTIFY  0x70 /* 20 bytes */
 #define CAP_PCICFG  0x84 /* 20 bytes */
 #define CAP_PCICFG_DATA (CAP_PCICFG + 16)
+#define CAP_MSIX    0x98 /* 12 bytes, when offered */
 
 /* ---------------------------------------------------------------------------
  * Interrupts.
  * ------------------------------------------------------------------------- */
 
+/* MSI-X: enabled and function mask, in the message control's high byte. */
+static int
+msix_active(const virtio_dev_t *vdev)
+{
+    return vdev->msix_vectors && (vdev->conf[CAP_MSIX + 3] & 0x80);
+}
+
+static void
+msix_send(virtio_dev_t *vdev, uint16_t vector)
+{
+    const uint32_t *e;
+
+    if (vector >= vdev->msix_vectors)
+        return; /* VIRTIO_MSI_NO_VECTOR: no interrupt at all */
+
+    e = vdev->msix_table[vector];
+    if ((vdev->conf[CAP_MSIX + 3] & 0x40) || (e[3] & 1)) {
+        vdev->msix_pba |= 1u << vector; /* masked: pending */
+        return;
+    }
+
+    vdev->msix_pba &= ~(1u << vector);
+    apic_msi_deliver(e[0], e[2]);
+}
+
+/* Deliver what became pending while masked and is unmasked now. */
+static void
+msix_unmasked(virtio_dev_t *vdev)
+{
+    for (uint16_t v = 0; v < vdev->msix_vectors; v++) {
+        if (vdev->msix_pba & (1u << v))
+            msix_send(vdev, v);
+    }
+}
+
 static void
 virtio_update_irq(virtio_dev_t *vdev)
 {
-    int masked = !!(vdev->conf[PCI_REG_COMMAND_H] & PCI_COMMAND_H_INT_DIS);
+    int masked = !!(vdev->conf[PCI_REG_COMMAND_H] & PCI_COMMAND_H_INT_DIS) || msix_active(vdev);
 
     if (vdev->isr && !masked)
         pci_set_irq(vdev->pci_slot, PCI_INTA, &vdev->irq_state);
@@ -91,7 +128,10 @@ virtio_config_changed(virtio_dev_t *vdev)
     vdev->config_generation++;
     if (vdev->status & VIRTIO_STATUS_DRIVER_OK) {
         vdev->isr |= VIRTIO_ISR_CONFIG;
-        virtio_update_irq(vdev);
+        if (msix_active(vdev))
+            msix_send(vdev, vdev->config_msix_vector);
+        else
+            virtio_update_irq(vdev);
     }
 }
 
@@ -115,6 +155,8 @@ virtio_device_reset(virtio_dev_t *vdev)
     vdev->dev_feat_sel   = 0;
     vdev->drv_feat_sel   = 0;
     vdev->queue_sel      = 0;
+    vdev->config_msix_vector = VIRTIO_MSI_NO_VECTOR;
+    vdev->msix_pba       = 0;
 
     for (int i = 0; i < VIRTIO_QUEUE_MAX; i++) {
         virtio_queue_t *vq = &vdev->queues[i];
@@ -408,6 +450,11 @@ virtio_queue_notify(virtio_dev_t *vdev, int q)
                !(virtio_has_feature(vdev, VIRTIO_F_NOTIFY_ON_EMPTY) && !virtio_queue_pending(vdev, q)))
         return;
 
+    if (msix_active(vdev)) {
+        msix_send(vdev, vq->msix_vector);
+        return;
+    }
+
     vdev->isr |= VIRTIO_ISR_QUEUE;
     virtio_update_irq(vdev);
 }
@@ -515,6 +562,22 @@ static const reg_desc_t legacy_regs[] = {
     { 0,                            0 }
 };
 
+/* With MSI-X enabled: the two vector registers come before the device
+   configuration (4.1.4.10). */
+static const reg_desc_t legacy_regs_msix[] = {
+    { VIRTIO_LEGACY_HOST_FEATURES,  4 },
+    { VIRTIO_LEGACY_GUEST_FEATURES, 4 },
+    { VIRTIO_LEGACY_QUEUE_PFN,      4 },
+    { VIRTIO_LEGACY_QUEUE_NUM,      2 },
+    { VIRTIO_LEGACY_QUEUE_SEL,      2 },
+    { VIRTIO_LEGACY_QUEUE_NOTIFY,   2 },
+    { VIRTIO_LEGACY_STATUS,         1 },
+    { VIRTIO_LEGACY_ISR,            1 },
+    { VIRTIO_LEGACY_CONFIG,         2 }, /* config_msix_vector */
+    { VIRTIO_LEGACY_MSIX_CONFIG,    2 }, /* queue_msix_vector */
+    { 0,                            0 }
+};
+
 static const reg_desc_t common_regs[] = {
     { 0x00, 4 }, /* device_feature_select */
     { 0x04, 4 }, /* device_feature */
@@ -603,6 +666,10 @@ legacy_get(virtio_dev_t *vdev, uint16_t off)
             return vdev->status;
         case VIRTIO_LEGACY_ISR:
             return virtio_isr_read(vdev);
+        case VIRTIO_LEGACY_CONFIG:
+            return vdev->config_msix_vector;
+        case VIRTIO_LEGACY_MSIX_CONFIG:
+            return vq ? vq->msix_vector : VIRTIO_MSI_NO_VECTOR;
         default:
             return 0;
     }
@@ -631,6 +698,13 @@ legacy_set(virtio_dev_t *vdev, uint16_t off, uint32_t val)
         case VIRTIO_LEGACY_STATUS:
             virtio_set_status(vdev, val);
             break;
+        case VIRTIO_LEGACY_CONFIG:
+            vdev->config_msix_vector = (val < vdev->msix_vectors) ? val : VIRTIO_MSI_NO_VECTOR;
+            break;
+        case VIRTIO_LEGACY_MSIX_CONFIG:
+            if (vq && vq->max_size)
+                vq->msix_vector = (val < vdev->msix_vectors) ? val : VIRTIO_MSI_NO_VECTOR;
+            break;
         default:
             break;
     }
@@ -655,7 +729,7 @@ common_get(virtio_dev_t *vdev, uint16_t off)
                 return (uint32_t) (vdev->guest_features >> (32 * vdev->drv_feat_sel));
             return 0;
         case 0x10:
-            return VIRTIO_MSI_NO_VECTOR;
+            return vdev->config_msix_vector;
         case 0x12:
             return vdev->num_queues;
         case 0x14:
@@ -722,9 +796,13 @@ common_set(virtio_dev_t *vdev, uint16_t off, uint32_t val)
             if (qok && !vq->enabled && val && (val <= vq->max_size))
                 vq->size = val;
             break;
+        case 0x10:
+            vdev->config_msix_vector = (val < vdev->msix_vectors) ? val : VIRTIO_MSI_NO_VECTOR;
+            break;
         case 0x1a:
-            if (vq)
-                vq->msix_vector = VIRTIO_MSI_NO_VECTOR;
+            /* A vector the device can't map reads back as NO_VECTOR. */
+            if (qok)
+                vq->msix_vector = (val < vdev->msix_vectors) ? val : VIRTIO_MSI_NO_VECTOR;
             break;
         case 0x1c:
             if (qok && (val & 1)) {
@@ -814,7 +892,7 @@ regs_write(virtio_dev_t *vdev, const reg_desc_t *table, reg_get_t get, reg_set_t
         if ((first == 0) && ((len - pos) >= r->size))
             v = 0;
         else
-            v = (r->off == VIRTIO_LEGACY_ISR && table == legacy_regs) ? 0 : get(vdev, r->off);
+            v = ((r->off == VIRTIO_LEGACY_ISR) && (table != common_regs)) ? 0 : get(vdev, r->off);
 
         for (int b = first; (b < r->size) && (pos < len); b++, pos++) {
             v &= ~(0xffu << (b * 8));
@@ -866,22 +944,24 @@ static uint32_t
 legacy_read(virtio_dev_t *vdev, uint16_t port, int len)
 {
     uint32_t off = port - vdev->io_base;
+    uint32_t cfg = msix_active(vdev) ? VIRTIO_LEGACY_CONFIG_MSIX : VIRTIO_LEGACY_CONFIG;
 
-    if (off >= VIRTIO_LEGACY_CONFIG)
-        return devcfg_read(vdev, off - VIRTIO_LEGACY_CONFIG, len);
+    if (off >= cfg)
+        return devcfg_read(vdev, off - cfg, len);
 
-    return regs_read(vdev, legacy_regs, legacy_get, off, len);
+    return regs_read(vdev, msix_active(vdev) ? legacy_regs_msix : legacy_regs, legacy_get, off, len);
 }
 
 static void
 legacy_write(virtio_dev_t *vdev, uint16_t port, uint32_t val, int len)
 {
     uint32_t off = port - vdev->io_base;
+    uint32_t cfg = msix_active(vdev) ? VIRTIO_LEGACY_CONFIG_MSIX : VIRTIO_LEGACY_CONFIG;
 
-    if (off >= VIRTIO_LEGACY_CONFIG)
-        devcfg_write(vdev, off - VIRTIO_LEGACY_CONFIG, val, len);
+    if (off >= cfg)
+        devcfg_write(vdev, off - cfg, val, len);
     else
-        regs_write(vdev, legacy_regs, legacy_get, legacy_set, off, val, len);
+        regs_write(vdev, msix_active(vdev) ? legacy_regs_msix : legacy_regs, legacy_get, legacy_set, off, val, len);
 }
 
 static uint8_t
@@ -936,6 +1016,18 @@ modern_read(virtio_dev_t *vdev, uint32_t off, int len)
     if ((off >= VIRTIO_PCI_DEVICE_OFF) && (off < (VIRTIO_PCI_DEVICE_OFF + VIRTIO_PCI_DEVICE_LEN)))
         return devcfg_read(vdev, off - VIRTIO_PCI_DEVICE_OFF, len);
 
+    if (vdev->msix_vectors && (off >= VIRTIO_PCI_MSIX_TABLE_OFF) &&
+        (off < (VIRTIO_PCI_MSIX_TABLE_OFF + 16u * vdev->msix_vectors))) {
+        uint32_t i = (off - VIRTIO_PCI_MSIX_TABLE_OFF) / 16;
+        uint32_t w = ((off - VIRTIO_PCI_MSIX_TABLE_OFF) % 16) / 4;
+        uint32_t v = vdev->msix_table[i][w] >> (8 * (off & 3));
+
+        return (len == 4) ? vdev->msix_table[i][w] : ((len == 2) ? (v & 0xffff) : (v & 0xff));
+    }
+
+    if (vdev->msix_vectors && (off >= VIRTIO_PCI_MSIX_PBA_OFF) && (off < (VIRTIO_PCI_MSIX_PBA_OFF + 8)))
+        return (off < (VIRTIO_PCI_MSIX_PBA_OFF + 4)) ? (vdev->msix_pba >> (8 * (off & 3))) : 0;
+
     return 0;
 }
 
@@ -946,7 +1038,21 @@ modern_write(virtio_dev_t *vdev, uint32_t off, uint32_t val, int len)
         regs_write(vdev, common_regs, common_get, common_set, off - VIRTIO_PCI_COMMON_OFF, val, len);
     else if ((off >= VIRTIO_PCI_DEVICE_OFF) && (off < (VIRTIO_PCI_DEVICE_OFF + VIRTIO_PCI_DEVICE_LEN)))
         devcfg_write(vdev, off - VIRTIO_PCI_DEVICE_OFF, val, len);
-    else if ((off >= VIRTIO_PCI_NOTIFY_OFF) && (off < (VIRTIO_PCI_NOTIFY_OFF + VIRTIO_PCI_NOTIFY_LEN)))
+    else if (vdev->msix_vectors && (off >= VIRTIO_PCI_MSIX_TABLE_OFF) &&
+             (off < (VIRTIO_PCI_MSIX_TABLE_OFF + 16u * vdev->msix_vectors))) {
+        uint32_t  i     = (off - VIRTIO_PCI_MSIX_TABLE_OFF) / 16;
+        uint32_t  w     = ((off - VIRTIO_PCI_MSIX_TABLE_OFF) % 16) / 4;
+        uint32_t  sh    = 8 * (off & 3);
+        uint32_t  mask  = ((len == 4) ? 0xffffffffu : ((len == 2) ? 0xffffu : 0xffu)) << sh;
+        uint32_t *e     = &vdev->msix_table[i][w];
+        uint32_t  was   = vdev->msix_table[i][3] & 1;
+
+        *e = (*e & ~mask) | ((val << sh) & mask);
+        if (w == 3)
+            *e &= 1; /* only the mask bit is writable */
+        if (was && !(vdev->msix_table[i][3] & 1))
+            msix_unmasked(vdev);
+    } else if ((off >= VIRTIO_PCI_NOTIFY_OFF) && (off < (VIRTIO_PCI_NOTIFY_OFF + VIRTIO_PCI_NOTIFY_MULT * VIRTIO_QUEUE_MAX)))
         virtio_kick(vdev, (off - VIRTIO_PCI_NOTIFY_OFF) / VIRTIO_PCI_NOTIFY_MULT);
 }
 
@@ -1240,6 +1346,14 @@ virtio_pci_conf_write(virtio_dev_t *vdev, int addr, uint8_t val)
                     val &= ~((VIRTIO_PCI_MMIO_SIZE - 1) >> 8);
                 vdev->conf[addr] = val;
                 virtio_pci_update_mappings(vdev, vdev->conf[0x04]);
+            } else if (vdev->msix_vectors && (addr == (CAP_MSIX + 3))) {
+                /* MSI-X enable (bit 15) and function mask (bit 14). */
+                uint8_t was = vdev->conf[addr];
+
+                vdev->conf[addr] = val & 0xc0;
+                virtio_update_irq(vdev);
+                if (((was & 0x40) && !(val & 0x40)) || (!(was & 0x80) && (val & 0x80)))
+                    msix_unmasked(vdev);
             } else if ((addr >= (CAP_PCICFG + 4)) && (addr < (CAP_PCICFG + 16))) {
                 /* bar, offset, length of the PCI_CFG window. */
                 if ((addr == (CAP_PCICFG + 4)) || ((addr >= (CAP_PCICFG + 8)) && (addr < (CAP_PCICFG + 16))))
@@ -1315,9 +1429,29 @@ virtio_build_caps(virtio_dev_t *vdev)
     vdev->conf[CAP_NOTIFY + 17] = 0;
     vdev->conf[CAP_NOTIFY + 18] = 0;
     vdev->conf[CAP_NOTIFY + 19] = 0;
-    cap_put(vdev, CAP_PCICFG, 0x00, 20, VIRTIO_PCI_CAP_PCI_CFG, 0, 0);
+    cap_put(vdev, CAP_PCICFG, vdev->msix_vectors ? CAP_MSIX : 0x00, 20, VIRTIO_PCI_CAP_PCI_CFG, 0, 0);
     /* The window's bar is driver-written; it starts at 0. */
     vdev->conf[CAP_PCICFG + 4] = 0;
+
+    if (vdev->msix_vectors) {
+        uint8_t *c = &vdev->conf[CAP_MSIX];
+        uint32_t t = VIRTIO_PCI_MSIX_TABLE_OFF | vdev->mmio_bar;
+        uint32_t p = VIRTIO_PCI_MSIX_PBA_OFF | vdev->mmio_bar;
+
+        c[0] = 0x11; /* MSI-X */
+        c[1] = 0x00;
+        c[2] = vdev->msix_vectors - 1; /* table size - 1; disabled, unmasked */
+        c[3] = 0x00;
+        for (int i = 0; i < 4; i++) {
+            c[4 + i] = (t >> (8 * i)) & 0xff;
+            c[8 + i] = (p >> (8 * i)) & 0xff;
+        }
+        /* Entries start masked (PCI 3.0, 6.8.2.9). */
+        memset(vdev->msix_table, 0, sizeof(vdev->msix_table));
+        for (int v = 0; v < vdev->msix_vectors; v++)
+            vdev->msix_table[v][3] = 1;
+        vdev->msix_pba = 0;
+    }
 }
 
 void
@@ -1392,7 +1526,13 @@ virtio_pci_init(virtio_dev_t *vdev, uint8_t add_type, int own_pci)
 
     /* Legacy I/O window: the registers plus the device configuration,
        rounded to a power of two. */
-    need          = VIRTIO_LEGACY_CONFIG + vdev->config_len;
+    /* MSI-X, when offered and the board has an APIC to take it (the
+       machine's IOAPIC is set up before the cards): one vector per queue
+       and one for the configuration. */
+    if (virtio_msix_enabled && apic_msi_available())
+        vdev->msix_vectors = vdev->num_queues + 1;
+
+    need          = (vdev->msix_vectors ? VIRTIO_LEGACY_CONFIG_MSIX : VIRTIO_LEGACY_CONFIG) + vdev->config_len;
     vdev->io_size = 0x20;
     while (vdev->io_size < need)
         vdev->io_size <<= 1;

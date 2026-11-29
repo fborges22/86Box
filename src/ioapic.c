@@ -1565,6 +1565,42 @@ ioapic_set_window_enabled(void *ioapic, int enabled)
    VIA 686A/B steer their on-chip interrupts to APIC[23:16] through Rx58.
    It is one more source of that input's wire, apart from whatever PCI or
    ISA line also drives it. */
+/* A message signalled interrupt: a PCI function's memory write of `data`
+   at `addr` (FEExxxxxh) turned into an APIC bus message, as a chipset that
+   forwards such writes to the processors' APICs would. The P6 boards 86Box
+   emulates have no such path (their local APIC sees no bus-master cycles),
+   so this only serves devices that offer MSI as an explicit option.
+   Returns 0 when there is no APIC path to deliver to. */
+/* Is there an APIC path for message signalled interrupts? */
+int
+apic_msi_available(void)
+{
+    return (ioapic_global != NULL) && ioapic_global->uniprocessor_apic;
+}
+
+int
+apic_msi_deliver(uint32_t addr, uint32_t data)
+{
+    ioapic_t           *dev = ioapic_global;
+    lapic_target_info_t targets;
+    uint8_t             dest;
+    int                 logical;
+    apic_bus_result_t   res;
+
+    if ((dev == NULL) || !dev->uniprocessor_apic || ((addr & 0xfff00000) != 0xfee00000))
+        return 0;
+
+    dest    = (addr >> 12) & 0xff;
+    logical = !!(addr & 0x04);
+    if (!apic_platform_ioapic_select_targets(dev->apic, dest, logical, &targets))
+        return 0;
+
+    res = apic_deliver_targets(dev, &targets, data & 0x700, data & 0xff, 1);
+    ioapic_apic_bus_message_complete(dev);
+
+    return apic_bus_result_accepted(res);
+}
+
 void
 ioapic_chip_irq(void *ioapic, uint8_t pin, int set)
 {

@@ -95,6 +95,8 @@
 #define VIRTIO_LEGACY_STATUS         0x12
 #define VIRTIO_LEGACY_ISR            0x13
 #define VIRTIO_LEGACY_CONFIG         0x14 /* without MSI-X */
+#define VIRTIO_LEGACY_MSIX_CONFIG    0x16 /* with MSI-X: config vector at 14h */
+#define VIRTIO_LEGACY_CONFIG_MSIX    0x18 /* ... and the configuration after */
 #define VIRTIO_LEGACY_VRING_ALIGN    4096
 
 /* Modern capability types. */
@@ -122,6 +124,13 @@
 #define VIRTIO_MSI_NO_VECTOR      0xffff
 
 #define VIRTIO_QUEUE_MAX          16
+
+/* MSI-X (opt-in, virtio_msix_enabled): one vector per queue plus one for
+   configuration changes; the table and PBA are in the modern BAR, after
+   the notification registers. */
+#define VIRTIO_MSIX_MAX           (VIRTIO_QUEUE_MAX + 1)
+#define VIRTIO_PCI_MSIX_TABLE_OFF 0x3800
+#define VIRTIO_PCI_MSIX_PBA_OFF   0x3c00
 #define VIRTIO_QUEUE_SIZE_MAX     1024
 #define VIRTIO_SG_MAX             1024
 
@@ -193,6 +202,10 @@ struct virtio_dev_t {
     uint8_t             config_generation;
     uint8_t             pad0;
     uint16_t            queue_sel;
+    uint16_t            config_msix_vector;
+    uint8_t             msix_vectors; /* 0: no MSI-X capability */
+    uint32_t            msix_table[VIRTIO_MSIX_MAX][4]; /* addr lo, hi, data, ctrl */
+    uint32_t            msix_pba;
     uint16_t            num_queues;
     virtio_queue_t      queues[VIRTIO_QUEUE_MAX];
 
@@ -238,6 +251,7 @@ extern int virtio_balloon_enabled;
 extern int virtio_9p_enabled;
 extern int virtio_fs_enabled;
 extern int virtio_vsock_enabled;
+extern int virtio_msix_enabled; /* offer MSI-X (needs an APIC board) */
 
 /* Set up the transport. With own_pci set, the core registers the PCI card
    itself (add_type is a PCI_ADD_* value); otherwise the caller owns the

@@ -18,7 +18,8 @@ Build-Depends: cmake (>= 3.21),
                ninja-build,
                qt6-tools-dev,
                qt6-base-private-dev,
-               libserialport-dev
+               libserialport-dev,
+               libvirglrenderer-dev
 Standards-Version: 4.6.0
 Homepage: https://86box.net/
 #Vcs-Browser: https://salsa.debian.org/debian/86box
