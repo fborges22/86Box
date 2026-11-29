@@ -1254,8 +1254,15 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
                             apic_lines |= w;
                     }
                 }
-                if (!pic_level_triggered(dev, b) ||
-                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))))
+                /* Level triggered: only the changes of the wired-OR.
+                   Edge triggered: every raise is an edge, but the line
+                   only falls (clearing the request) when the last source
+                   on it lets go; one sharing source deasserting must not
+                   erase another's pending request. */
+                if (pic_level_triggered(dev, b)) {
+                    if (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set)))
+                        lines |= w;
+                } else if (set || (((!!*irq_state) != !!set) && (dev->lines[b] == 0)))
                     lines |= w;
             }
         }
